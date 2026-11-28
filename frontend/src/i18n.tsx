@@ -10,6 +10,7 @@ import { certAr, certEn } from "./i18n-cert";
 import { designAr, designEn } from "./i18n-design";
 import { teamAr, teamEn } from "./i18n-team";
 import { suqyaAr, suqyaEn } from "./i18n-suqya";
+import { shopOrderAr, shopOrderEn } from "./i18n-shoporder";
 
 export type Lang = "ar" | "en";
 
@@ -209,6 +210,8 @@ Object.assign(en, certEn);
 Object.assign(ar, certAr);
 Object.assign(en, suqyaEn);
 Object.assign(ar, suqyaAr);
+Object.assign(en, shopOrderEn);
+Object.assign(ar, shopOrderAr);
 Object.assign(en, designEn);
 Object.assign(ar, designAr);
 Object.assign(en, teamEn);

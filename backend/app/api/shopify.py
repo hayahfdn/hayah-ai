@@ -167,6 +167,15 @@ def orders_list(q: str | None = None, status: str | None = None, page: int = 1,
     return svc.orders_list(db, q=q, status=status, page=max(1, page))
 
 
+@router.get("/orders/{order_id}")
+def order_detail(order_id: int, db: Session = Depends(get_db), _: User = Depends(require_roles(SALES_VIEWERS))):
+    """One order's full page: everything kept from Shopify, phones cleaned for WhatsApp. Selling prices only."""
+    r = svc.order_detail(db, order_id)
+    if r is None:
+        raise HTTPException(404, "Order not found")
+    return r
+
+
 @router.get("/summary")
 def summary(start: date | None = None, end: date | None = None, db: Session = Depends(get_db),
             _: User = Depends(require_roles(SALES_VIEWERS))):

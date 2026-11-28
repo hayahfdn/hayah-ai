@@ -1096,3 +1096,55 @@ tr.clickable { cursor: pointer; }
 .tool-rows .chip.feed input { margin: 0; }
 .tool-rows .chip.on { background: var(--brand); color: #fff; border-color: var(--brand); }
 .suqya-template { width: 100%; font-size: 15px; line-height: 1.7; resize: vertical; font-family: inherit; }
+
+/* «تفاصيل طلب شوبيفاي» (28 Nov 2026): the full order page */
+.sd { display: grid; gap: 14px; }
+.sd-back { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; font-weight: 600; width: fit-content; }
+[dir="ltr"] .sd-back .flip-ltr { transform: scaleX(-1); }
+.sd-top { margin-bottom: 0; }
+.sd-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.sd h2 { font-size: 16px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+.sd h3 { font-size: 13.5px; margin: 16px 0 8px; color: var(--ink-2); }
+.sd-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.sd-dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; }
+.sd-dl dt { color: var(--ink-3); font-size: 13.5px; }
+.sd-dl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.sd-contents { display: contents; }
+.sd-wa { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 14px; width: 100%; min-height: 48px;
+  background: #1faa53; border-color: #1faa53; color: #fff; font-size: 16px; font-weight: 700; border-radius: 12px; text-decoration: none; }
+.sd-wa:hover { background: #1a9449; color: #fff; }
+.sd-wa svg { width: 22px; height: 22px; }
+.sd-wa bdi { font-weight: 500; opacity: .92; }
+.sd-phones { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.sd-phones li { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; background: var(--surface-2); }
+.sd-phones li.bad { border-color: #f3c3bd; background: var(--bad-soft); }
+.sd-phone-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sd-num { font-size: 15.5px; font-weight: 600; }
+.sd-phone-meta { font-size: 12.5px; }
+.sd-fixed { font-size: 12.5px; color: var(--ok); display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.sd-warn { color: var(--bad); font-size: 13.5px; margin: 8px 0 0; }
+.sd-sum dd { text-align: end; }
+.sd-sum .sd-total { font-weight: 700; font-size: 16px; color: var(--ink); border-top: 1px solid var(--line); padding-top: 8px; }
+.sd-items { display: grid; gap: 10px; }
+.sd-item { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 10px; }
+.sd-item-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.sd-item-price { white-space: nowrap; text-align: end; }
+.sd-props { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.sd-prop { background: var(--surface-2); border-radius: 8px; padding: 6px 10px; }
+.sd-prop dt { font-size: 12px; }
+.sd-prop dd { white-space: pre-wrap; }
+.so-badge.kind-well { background: #e6f0fb; color: #1d5fa8; }
+.so-badge.kind-sacrifice { background: #f3ece2; color: #7a4f12; }
+.so-badge.kind-addon { background: #efeafd; color: #5b3cc4; }
+.so-badge.kind-suqya { background: #e2f6f8; color: #0e7285; }
+.sd-note { white-space: pre-wrap; background: var(--warn-soft); border-radius: 8px; padding: 6px 10px; }
+.sd-url { font-size: 12.5px; font-family: ui-monospace, monospace; text-align: start; }
+.sd-msg { font-size: 12.5px; }
+.sd-privacy { font-size: 12.5px; margin: 14px 0 0; }
+@media (max-width: 820px) {
+  .sd-grid { grid-template-columns: 1fr; }
+  .sd-item-head { flex-direction: column; }
+  .sd-item-price { text-align: start; }
+  .sd-dl.sd-info { grid-template-columns: 1fr; gap: 2px; }
+  .sd-dl.sd-info dd { margin-bottom: 8px; }
+}

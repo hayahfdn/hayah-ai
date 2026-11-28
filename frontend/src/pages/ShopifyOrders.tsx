@@ -1,8 +1,9 @@
 // «طلبات شوبيفاي» (Hayah, 27 Nov 2026): every store order as HAYAH received it, laid out like Shopify's own
 // orders list: order number, date, customer, phone, country, total, payment, source, and the details on a tap
 // (items with their options, and the well / sacrifice / سقيا made for each). Selling prices only; no costs.
+// 28 Nov 2026: a tap on an order opens its own full page (ShopifyOrderDetail) with every detail.
 import { Fragment, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { EDITORS, useAuth } from "../App";
 import { useI18n } from "../i18n";
@@ -15,12 +16,11 @@ type Ref = { no: number; line: number; unit: number };
 type Item = { id: number; title: string; variant: string | null; quantity: number; price: number; discount: number; kind: string; props: Record<string, string> };
 type Order = {
   id: number; name: string; created_at: string | null; financial_status: string | null; cancelled: boolean; total: number; currency: string;
-  customer_name: string | null; phone: string | null; country_code: string | null; source: string | null; status: string; message: string | null;
+  customer_name: string | null; phone: string | null; phone_e164: string | null; phone_status: string; country_code: string | null; source: string | null; status: string; message: string | null;
   note: string | null; items: Item[]; links: { wells: Ref[]; sacrifices: Ref[]; suqya: Ref[] };
 };
 type Page = { orders: Order[]; total: number; page: number; per_page: number };
 const FILTERS = ["all", "open", "review", "cancelled"] as const;
-const digits = (s: string | null) => (s || "").replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[^\d+]/g, "");
 const flag = (cc: string | null) => (cc && /^[A-Z]{2}$/i.test(cc) ? String.fromCodePoint(...[...cc.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65)) : "");
 
 export default function ShopifyOrders() {
@@ -31,7 +31,7 @@ export default function ShopifyOrders() {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<Page | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState<number | null>(null);
+  const nav = useNavigate();
   const [fresh, setFresh] = useState<Set<number>>(new Set());
   const load = (mark = false) => api<Page>("/api/shopify/orders/list", { query: { q, status: filter === "all" ? "" : filter, page } })
     .then((r) => {
@@ -84,29 +84,13 @@ export default function ShopifyOrders() {
           <thead><tr><th>{t("so_order")}</th><th>{t("so_date")}</th><th>{t("so_customer")}</th><th>{t("so_phone")}</th><th>{t("so_country")}</th>
             <th>{t("so_total")}</th><th>{t("so_payment")}</th><th>{t("so_items")}</th><th>{t("so_source")}</th><th>{t("so_made")}</th></tr></thead>
           <tbody>{data.orders.map((o) => <Fragment key={o.id}>
-            <tr className={`clickable${fresh.has(o.id) ? " so-fresh" : ""}${open === o.id ? " so-open" : ""}${o.cancelled ? " so-cancelled" : ""}`} onClick={() => setOpen(open === o.id ? null : o.id)}>
-              <td><b className="mono">{o.name}</b></td><td className="nowrap">{when(o.created_at)}</td><td dir="auto">{o.customer_name || "—"}</td>
-              <td className="nowrap" dir="ltr">{o.phone ? <>{o.phone} <WaPhoneIcon e164={digits(o.phone)} /></> : "—"}</td>
+            <tr className={`clickable${fresh.has(o.id) ? " so-fresh" : ""}${o.cancelled ? " so-cancelled" : ""}`} onClick={() => nav(`/shopify-orders/${o.id}`)}>
+              <td><Link to={`/shopify-orders/${o.id}`} onClick={(e) => e.stopPropagation()}><b className="mono">{o.name}</b></Link></td><td className="nowrap">{when(o.created_at)}</td><td dir="auto">{o.customer_name || "—"}</td>
+              <td className="nowrap" dir="ltr">{o.phone || o.phone_e164 ? <span className="phone-wa">{o.phone_e164 || o.phone} <WaPhoneIcon e164={o.phone_e164} status={o.phone_status} /></span> : "—"}</td>
               <td className="nowrap">{country(o.country_code)}</td><td className="num nowrap">{money(o.total, o.currency)}</td><td>{pay(o)}</td>
               <td>{o.items.reduce((a, i) => a + (i.quantity || 1), 0)}</td>
               <td className="so-src">{o.source || "—"}</td><td><div className="so-chips">{made(o)}</div></td>
             </tr>
-            {open === o.id && <tr className="so-detail"><td colSpan={10}>
-              <div className="so-detail-box">
-                <h3>{t("so_details")} {o.name}</h3>
-                {o.items.map((i) => <div key={i.id} className="so-line">
-                  <div className="so-line-main">
-                    <b>{i.title}</b>{i.variant && <span className="muted"> · {i.variant}</span>}
-                    {Object.entries(i.props).length > 0 && <div className="so-props">{Object.entries(i.props).map(([k, v]) => <span key={k}><span className="muted">{k}:</span> {v}</span>)}</div>}
-                    <div className="so-chips">{made(o, i.id)}</div>
-                  </div>
-                  <div className="so-line-price num">{money(i.price, o.currency)} × {i.quantity}{i.discount ? <div className="muted">−{money(i.discount, o.currency)}</div> : null}</div>
-                </div>)}
-                <div className="so-line so-total"><b>{t("so_total")}</b><b className="num">{money(o.total, o.currency)}</b></div>
-                {o.note && <p><span className="muted">{t("so_note")}:</span> {o.note}</p>}
-                {o.message && <p className="muted" style={{ fontSize: 12.5 }}>{o.message}</p>}
-              </div>
-            </td></tr>}
           </Fragment>)}</tbody>
         </table></div>
         <div className="so-pager">

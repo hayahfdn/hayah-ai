@@ -36,6 +36,7 @@ from sqlalchemy.orm import Session
 from app.integrations import shopify as api
 from app.models import PaymentStatus, Project, Sacrifice, ShopifyOrder, ShopifyOrderItem, Suqya, utcnow
 from app.services import addons
+from app.services import phones
 from app.services import finance as fin
 from app.services import projects as psvc
 from app.services import secrets_store
@@ -958,11 +959,15 @@ def recent_orders(db: Session, limit: int = 100) -> list[dict]:
     return out
 
 
-def orders_list(db: Session, *, q: str | None = None, status: str | None = None, page: int = 1, per_page: int = 50) -> dict:
+def orders_list(db: Session, *, q: str | None = None, status: str | None = None, page: int = 1, per_page: int = 50,
+                only_ids: list[int] | None = None) -> dict:
     """«طلبات شوبيفاي» (Hayah, 27 Nov 2026): every order HAYAH has seen, like Shopify's own orders list.
     Only what Hayah keeps: order number, items, customer name, phone, country, selling price and source.
     No address, email or payment details are stored, so none can be shown."""
     stmt = select(ShopifyOrder)
+    if only_ids is not None:
+        stmt = stmt.where(ShopifyOrder.id.in_(only_ids))
+        per_page = max(per_page, len(only_ids), 1)
     if status == "cancelled":
         stmt = stmt.where(ShopifyOrder.cancelled.is_(True))
     elif status == "open":
@@ -1011,12 +1016,87 @@ def orders_list(db: Session, *, q: str | None = None, status: str | None = None,
                           "quantity": li.get("quantity"), "price": float(Decimal(str(li.get("unit_price") or 0))),
                           "discount": float(Decimal(str(li.get("discount") or 0))), "kind": kind,
                           "props": {k: v for k, v in (li.get("props") or {}).items() if not k.startswith("_") and k.lower() not in mapped}})
+        best = _order_phones(raw, cfg)
         out.append({"id": r.id, "name": r.name, "created_at": r.created_at_shop, "financial_status": r.financial_status,
                     "cancelled": r.cancelled, "total": float(r.total or 0), "currency": r.currency,
                     "customer_name": r.customer_name, "phone": phone, "country_code": raw.get("country_code"),
+                    "phone_e164": best[0]["e164"] if best and best[0]["status"] == "valid" else None,
+                    "phone_status": best[0]["status"] if best else "empty",
                     "source": src, "status": r.status, "message": r.message, "note": raw.get("note"),
                     "items": items, "links": links[r.id]})
     return {"orders": out, "total": total, "page": page, "per_page": per_page}
+
+
+def _order_phones(raw: dict, cfg: dict) -> list[dict]:
+    """Every phone number on the order (checkout phone + each item's «رقم الهاتف» box), each cleaned to E.164
+    with services/phones (wrong or doubled country code, extra 0, 00, Arabic digits). Best one first:
+    the item box the customer typed for WhatsApp, then the checkout phone. Same number only once."""
+    found: list[tuple[str, str]] = []
+    for li in raw.get("lines") or []:
+        v = _prop(li.get("props") or {}, cfg["phone_keys"])
+        if v:
+            found.append(("item", v))
+    if raw.get("phone"):
+        found.append(("checkout", raw["phone"]))
+    hints = [v for _, v in found]
+    out, seen = [], set()
+    for where, v in found:
+        r = phones.normalize(v, None, hints, fallback_country=raw.get("country_code"))
+        key = r["e164"] or v.strip()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"where": where, **r})
+    out.sort(key=lambda r: (r["status"] != "valid", r["where"] != "item"))
+    return out
+
+
+def order_detail(db: Session, order_id: int) -> dict | None:
+    """One order with everything HAYAH keeps from Shopify (Hayah, 28 Nov 2026): order, customer, every phone
+    number cleaned for WhatsApp, all items with all their options, add-ons, discounts, note, checkout fields,
+    where the customer came from, and the well / sacrifice / سقيا made for each unit. Selling prices only.
+    Address, email and card details are never stored (Hayah's data rule), so they cannot be shown."""
+    r = db.get(ShopifyOrder, order_id)
+    if r is None:
+        return None
+    cfg = config(db)
+    raw = r.raw or {}
+    base = next((o for o in orders_list(db, q=None, status=None, page=1, per_page=0, only_ids=[r.id])["orders"]), None)
+    made = []
+    for it, p, sac, q in db.execute(
+            select(ShopifyOrderItem, Project, Sacrifice, Suqya)
+            .outerjoin(Project, Project.id == ShopifyOrderItem.project_id)
+            .outerjoin(Sacrifice, Sacrifice.id == ShopifyOrderItem.sacrifice_id)
+            .outerjoin(Suqya, Suqya.id == ShopifyOrderItem.suqya_id)
+            .where(ShopifyOrderItem.order_id == r.id).order_by(ShopifyOrderItem.line_item_id, ShopifyOrderItem.unit)).all():
+        rec = p or sac or q
+        made.append({"line": it.line_item_id, "unit": it.unit, "kind": it.kind, "title": it.title,
+                     "amount": float(it.amount) if it.amount is not None else None,
+                     "well": p.well_id if p else None, "sacrifice": sac.sacrifice_no if sac else None,
+                     "suqya": q.suqya_no if q else None,
+                     "phone_e164": getattr(rec, "customer_phone_e164", None) if rec else None})
+    lines = raw.get("lines") or []
+    subtotal = sum((Decimal(str(li.get("unit_price") or 0)) * int(li.get("quantity") or 1) for li in lines), Decimal(0))
+    discount = sum((Decimal(str(li.get("discount") or 0)) for li in lines), Decimal(0))
+    phone_list = _order_phones(raw, cfg)
+    # A number staff corrected on the well / sacrifice wins when the order's own numbers could not be read.
+    if not any(x["status"] == "valid" for x in phone_list):
+        for m in made:
+            if m["phone_e164"]:
+                phone_list.insert(0, {"where": "record", **phones.normalize(m["phone_e164"])})
+                break
+    items = []
+    for li in lines:
+        props = li.get("props") or {}
+        items.append({**next((i for i in (base or {}).get("items", []) if i["id"] == li.get("id")), {}),
+                      "props": {k: v for k, v in props.items() if not k.startswith("_")},
+                      "product_id": li.get("product_id")})
+    attrs = {k: v for k, v in (raw.get("attrs") or {}).items() if not k.startswith("_")}
+    return {**(base or {}), "items": items, "phones": phone_list, "made": made,
+            "subtotal": float(subtotal), "discount": float(discount),
+            "attrs": attrs, "landing": raw.get("landing"), "referrer": raw.get("referrer"),
+            "shopify_id": r.shopify_id, "updated_at": r.updated_at, "first_seen_at": r.first_seen_at,
+            "received_by": r.source, "store_domain": cfg.get("store_domain") or None}
 
 
 # ---------------- background jobs ----------------

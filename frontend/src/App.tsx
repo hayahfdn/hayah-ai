@@ -14,6 +14,7 @@ const PlaqueDesigner = lazy(() => import("./plaque/PlaqueDesigner"));
 const SuqyaPage = lazy(() => import("./suqya/Suqya"));
 const SuqyaProjects = lazy(() => import("./suqya/Suqya").then((m) => ({ default: m.SuqyaProjects })));
 const ShopifyOrders = lazy(() => import("./pages/ShopifyOrders"));
+const ShopifyOrderDetail = lazy(() => import("./pages/ShopifyOrderDetail"));
 const CertificatePage = lazy(() => import("./certificate/Certificate"));
 const ContractPage = lazy(() => import("./contract/Contract"));
 const PlaqueLists = lazy(() => import("./pages/PlaqueLists"));
@@ -184,6 +185,7 @@ export default function App() {
             <Route path="/plaque/contract/:kind/:no" element={<Suspense fallback={null}><ContractPage key="k1" /></Suspense>} />
             <Route path="/suqya" element={<Suspense fallback={null}><SuqyaProjects /></Suspense>} />
             <Route path="/shopify-orders" element={<Suspense fallback={null}><ShopifyOrders /></Suspense>} />
+            <Route path="/shopify-orders/:id" element={<Suspense fallback={null}><ShopifyOrderDetail /></Suspense>} />
             <Route path="/plaque/suqya" element={<Suspense fallback={null}><SuqyaPage key="sq0" /></Suspense>} />
             <Route path="/plaque/suqya/:no" element={<Suspense fallback={null}><SuqyaPage key="sq1" /></Suspense>} />
             <Route path="/plaque/sacrifice" element={<Suspense fallback={null}><PlaqueDesigner kind="sacrifice" key="sac" /></Suspense>} />

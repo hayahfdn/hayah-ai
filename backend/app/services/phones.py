@@ -7,6 +7,9 @@ Uses `phonenumbers`, the Python port of Google's libphonenumber. Rules (Hayah, 1
   the order (Shopify's checkout phone). The country where the well is built is never used,
   because it is not the customer's country.
 - An extra local 0 after the country code (+44 07...) is dropped; no other digit is removed.
+- (Hayah, 28 Nov 2026) Two common checkout mistakes are repaired, only when the result is a valid number:
+  the country code typed twice (+966 966 5..., +962 00962 7...) and a wrong code put in front of a full
+  international number (the phone box defaulted to +44 and the customer typed 9627...: +44 9627...).
 - The original text is always kept as it was typed; only the E.164 copy is added.
 Result statuses: valid | needs_country | invalid | empty.
 """
@@ -85,9 +88,37 @@ def _clean(raw: str) -> str:
     return s
 
 
-def _result(status: str, raw: str | None, e164: str | None = None, region: str | None = None, note: str | None = None) -> dict:
+def _result(status: str, raw: str | None, e164: str | None = None, region: str | None = None, note: str | None = None,
+            fixes: list[str] | None = None) -> dict:
     return {"status": status, "original": raw, "e164": e164, "country": region, "note": note,
-            "whatsapp_ok": status == "valid"}
+            "whatsapp_ok": status == "valid", "fixes": fixes or []}
+
+
+def _fixes(raw: str, s: str, e164: str | None, region_given: bool) -> list[str]:
+    """What was changed to get from what the customer typed to the E.164 number (shown to staff).
+    double_cc | wrong_cc | extra_zero | intl_00 | added_cc | added_plus | arabic_digits"""
+    if not e164:
+        return []
+    out = []
+    if raw.translate(_ARABIC_DIGITS) != raw:
+        out.append("arabic_digits")
+    t = re.sub(r"[^\d+]", "", raw.translate(_ARABIC_DIGITS))
+    if t.startswith("00"):
+        out.append("intl_00")
+    d = re.sub(r"\D", "", t)
+    try:
+        num = phonenumbers.parse(e164, None)
+        cc, nat = str(num.country_code), str(num.national_number)
+    except NumberParseException:
+        return out
+    if not t.startswith("+") and not t.startswith("00"):
+        if d.startswith("0") or not d.startswith(cc):
+            out.append("added_cc")
+        else:
+            out.append("added_plus")
+    if re.search(rf"^(00|\+)?{cc}0+{nat}$", t) or (t.startswith(("0", "+", "00")) and f"{cc}0{nat}" in d):
+        out.append("extra_zero")
+    return out
 
 
 def normalize(raw: str | None, country: str | None = None, hints: list[str | None] | None = None,
@@ -106,19 +137,56 @@ def normalize(raw: str | None, country: str | None = None, hints: list[str | Non
         if region:
             r = _parse(s, region, raw)
             if r["status"] == "valid" or s.startswith("0"):
-                return r
+                return _with_fixes(r, raw)
         # Written with the country code but without "+" or "00" (e.g. 447911123456, 962791234567):
         # a full international number on its own, so it is read as one (that is also the wa.me format).
         if not s.startswith("0") and len(s) >= 10:
-            r = _parse("+" + s, None, raw)
+            r = _parse_intl("+" + s, raw)
             if r["status"] == "valid":
-                return {**r, "note": "Country code read from the number"}
+                return {**r, "note": r["note"] or "Country code read from the number"}
         if region:
-            return _parse(s, region, raw)
+            return _with_fixes(_parse(s, region, raw), raw)
         region = _region_from_hints(s, hints or []) or country_code(fallback_country)
         if not region:
             return _result("needs_country", raw, note="Local number: choose the customer's country")
-    return _parse(s, None if s.startswith("+") else region, raw)
+    if s.startswith("+"):
+        return _parse_intl(s, raw)
+    return _with_fixes(_parse(s, region, raw), raw)
+
+
+def _with_fixes(r: dict, raw: str, extra: list[str] | None = None) -> dict:
+    if r["status"] == "valid":
+        r["fixes"] = (extra or []) + [f for f in _fixes(raw, _clean(raw), r["e164"], False) if f not in (extra or [])]
+    return r
+
+
+def _parse_intl(s: str, raw: str) -> dict:
+    """+... number; when it is not valid, try the two repairs (country code twice, wrong code in front)."""
+    r = _parse(s, None, raw)
+    if r["status"] == "valid":
+        return _with_fixes(r, raw)
+    d = s[1:]
+    for n in (1, 2, 3):
+        cc, rest = d[:n], d[n:]
+        if not phonenumbers.region_codes_for_country_code(int(cc)) or cc == "0":
+            continue
+        rest_digits = rest[2:] if rest.startswith("00") else rest
+        if rest_digits.startswith(cc) or rest_digits.startswith("0" + cc):  # +966 966…, +962 00962…, +962 0962…
+            fixed = "+" + rest_digits.lstrip("0")
+            r2 = _parse(fixed, None, raw)
+            if r2["status"] == "valid" and r2["e164"].lstrip("+").startswith(cc):
+                return _with_fixes({**r2, "note": "Country code was typed twice"}, raw, ["double_cc"])
+    for n in (1, 2, 3):
+        cc, rest = d[:n], d[n:]
+        if not phonenumbers.region_codes_for_country_code(int(cc)) or cc == "0":
+            continue
+        rest = rest[2:] if rest.startswith("00") else rest
+        if rest.startswith("0") or len(rest) < 8:
+            continue  # a local number after the wrong code: its country is unknown, never guessed
+        r2 = _parse("+" + rest, None, raw)
+        if r2["status"] == "valid":
+            return _with_fixes({**r2, "note": f"Wrong country code +{cc} removed"}, raw, ["wrong_cc"])
+    return r
 
 
 def _parse(s: str, region: str | None, raw: str) -> dict:

@@ -11,6 +11,8 @@ import { useIsMobile } from "../nav";
 import { AddonPicker, splitAddons } from "../AddonPicker";
 import { ChangeNumber, OrderChip } from "../Renumber";
 import { MANAGERS, useAuth } from "../App";
+import { WaPhoneIcon } from "../WaPhone";
+import { PhoneField } from "../PhoneField";
 
 // Employees (موظف) see every sacrifice detail and the selling price. Cost and profit are for managers
 // only (the server strips them too), and a delivery date means "delivered", which a manager confirms.
@@ -46,7 +48,11 @@ export default function SacrificesGrid({ month, contractorId, height, title }: {
       { colId: "plaque", headerName: t("plaque"), pinned: lang === "ar" ? "right" : "left", width: 96, editable: false, sortable: false, filter: false,
         cellRenderer: (p: any) => (p.node.isRowPinned() || !p.data ? null
           : <Link className="plaque-chip new" to={`/plaque/sacrifice/${p.data.sacrifice_no}`} onDoubleClick={(e) => e.stopPropagation()}>＋ {t("plaque")}</Link>) },
-      col("order_date", { ...dateCol, sort: "desc", sortIndex: 0 }), col("donor_name", { width: 170, cellClass: "strong" }), col("delivery_date", dateCol),
+      col("order_date", { ...dateCol, sort: "desc", sortIndex: 0 }), col("donor_name", { width: 190, cellClass: "strong",
+        // WhatsApp icon beside the name opens the customer's chat in the app (Hayah, 4 Dec 2026); double-click still edits
+        cellRenderer: (p: any) => (p.node.isRowPinned() || !p.data ? p.value ?? null
+          : <span className="phone-wa">{p.value || "—"}{p.data.customer_phone && <WaPhoneIcon e164={p.data.customer_phone_e164} status={p.data.customer_phone_status} />}</span>) }),
+      col("customer_phone", { width: 150, cellClass: "mono", cellRenderer: (p: any) => (p.value ? <bdi dir="ltr">{p.data?.customer_phone_e164 || p.value}</bdi> : null) }), col("delivery_date", dateCol),
       col("contractor_id", { headerName: t("contractor"), width: 105, cellEditor: "agSelectCellEditor",
         cellEditorParams: { values: [null, ...(contractors.data || []).filter(forSacrifices).map((c) => c.id)] },
         valueFormatter: (p) => (p.node?.isRowPinned() ? "" : p.value ? codeById[p.value] || String(p.value) : "—"),
@@ -120,8 +126,8 @@ function NewSacrifice({ month, contractorId, animals, addons, onClose, onSaved }
   const next = useApi<{ suggested_next: number }>("/api/sacrifices/next-number");
   const [no, setNo] = useState("");
   const [qty, setQty] = useState("1");
-  const [f, setF] = useState<{ donor_name: string; animal_type: string; sale_price: string; extras: string | null; dedication: string; shopify_order: string }>(
-    { donor_name: "", animal_type: "", sale_price: "", extras: null, dedication: "", shopify_order: "" });
+  const [f, setF] = useState<{ donor_name: string; animal_type: string; sale_price: string; extras: string | null; dedication: string; shopify_order: string; customer_phone: string; customer_phone_country: string }>(
+    { donor_name: "", animal_type: "", sale_price: "", extras: null, dedication: "", shopify_order: "", customer_phone: "", customer_phone_country: "" });
   const [err, setErr] = useState<string | null>(null);
   const today = new Date().toISOString().slice(0, 10);
   const orderDate = month && !today.startsWith(month) ? `${month}-01` : today;
@@ -131,6 +137,7 @@ function NewSacrifice({ month, contractorId, animals, addons, onClose, onSaved }
     const fields = { order_date: orderDate, contractor_id: contractorId ?? null,
       donor_name: f.donor_name.trim() || null, animal_type: f.animal_type || null, extras: f.extras,
       shopify_order: f.shopify_order.trim() || null,
+      customer_phone: f.customer_phone.trim() || null, customer_phone_country: f.customer_phone_country || null,
       sale_price: f.sale_price ? Number(f.sale_price).toFixed(2) : null, dedication: f.dedication.trim() || null };
     try {
       if (no && count === 1) await api("/api/sacrifices", { body: { ...fields, sacrifice_no: Number(no) } });
@@ -149,6 +156,8 @@ function NewSacrifice({ month, contractorId, animals, addons, onClose, onSaved }
         <Field label={t("order_no")}><input className="mono" value={f.shopify_order} onChange={(e) => setF({ ...f, shopify_order: e.target.value })} placeholder="#1231" autoFocus /></Field>
         <Field label={t("quantity")}><input type="number" min={1} max={50} value={qty} onChange={(e) => setQty(e.target.value)} /></Field>
         <Field label={t("donor_name")}><input value={f.donor_name} onChange={(e) => setF({ ...f, donor_name: e.target.value })} /></Field>
+        <PhoneField phone={f.customer_phone} country={f.customer_phone_country}
+          onPhone={(v) => setF({ ...f, customer_phone: v })} onCountry={(v) => setF({ ...f, customer_phone_country: v })} />
         <Field label={t("animal_type")}><select value={f.animal_type} onChange={(e) => setF({ ...f, animal_type: e.target.value })}><option value="">—</option>
           {animals.map((a) => <option key={a} value={a}>{a}</option>)}</select></Field>
         <Field label={t("sale_price")}><input type="number" min={0} step="0.01" value={f.sale_price} onChange={(e) => setF({ ...f, sale_price: e.target.value })} /></Field>
@@ -175,7 +184,8 @@ function SacCards({ rows, colorById, codeById, onEdit }: { rows: Sacrifice[]; co
         <header><span className="well-no">{s.sacrifice_no}</span><OpenIcon kind="sacrifice" no={s.sacrifice_no} />{s.animal_type && <span className="chip">{s.animal_type}</span>}
           {splitAddons(s.extras).map((a) => <span key={a} className="chip addon">＋ {a}</span>)}<span className="grow" />
           {s.delivery_date ? <span className="badge ok">{t("delivered")}</span> : <span className="badge warn">{t("st_pending")}</span>}</header>
-        <div className="who">{s.donor_name || s.dedication || "—"}</div>
+        <div className="who phone-wa">{s.donor_name || s.dedication || "—"}
+          {s.customer_phone && <span onClick={(e) => e.stopPropagation()}><WaPhoneIcon e164={s.customer_phone_e164} status={s.customer_phone_status} /></span>}</div>
         {s.shopify_order && <div className="muted" style={{ fontSize: 12.5 }} onClick={(e) => e.stopPropagation()}>{t("order_no")} <OrderChip order={s.shopify_order} /></div>}
         {s.parent_well_id && <div className="muted" style={{ fontSize: 12.5 }}>{t("parent_well")} <Link to={`/projects/${s.parent_well_id}`} onClick={(e) => e.stopPropagation()} className="mono">{s.parent_well_id}</Link></div>}
         <div className="meta"><span>{s.contractor_id ? codeById[s.contractor_id] : "—"}</span><span>{fmtDate(s.order_date)}</span>
@@ -196,7 +206,7 @@ function SacrificeForm({ s, contractors, animals, addons, onClose, onSaved }: { 
   const { can } = useAuth();
   const manager = can(...MANAGERS);
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
-  const keys = ["order_date", "donor_name", "delivery_date", "contractor_id", "animal_type", "cost", "sale_price", "payment_method",
+  const keys = ["order_date", "donor_name", "customer_phone", "customer_phone_country", "delivery_date", "contractor_id", "animal_type", "cost", "sale_price", "payment_method",
     "extras", "sales_source", "shopify_order", "intention", "dedication", "notes"].filter((k) => manager || !STAFF_LOCKED.has(k));
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -220,7 +230,10 @@ function SacrificeForm({ s, contractors, animals, addons, onClose, onSaved }: { 
       {manager && <button type="button" onClick={() => setRenumbering(true)}>🔢 {t("num_change")}</button>}
       {s.shopify_order && <span className="muted">{t("order_no")} <OrderChip order={s.shopify_order} /></span>}</div>
     <div className="form-grid">
-      {inp("order_date", { type: "date" })}{inp("donor_name")}{inp("delivery_date", { type: "date", disabled: !manager })}
+      {inp("order_date", { type: "date" })}{inp("donor_name")}
+      <PhoneField phone={f.customer_phone ?? ""} country={f.customer_phone_country ?? ""}
+        onPhone={(v) => setF({ ...f, customer_phone: v })} onCountry={(v) => setF({ ...f, customer_phone_country: v })} />
+      {inp("delivery_date", { type: "date", disabled: !manager })}
       <Field label={t("contractor")}><select value={f.contractor_id ?? ""} onChange={set("contractor_id")}><option value="">—</option>
         {contractors.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</select></Field>
       <Field label={t("animal_type")}><select value={f.animal_type ?? ""} onChange={set("animal_type")}><option value="">—</option>

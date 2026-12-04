@@ -261,6 +261,67 @@ export function duaText(kind: DuaKind, template: Template, name: string): { shor
   return { short: d.short, long: long.replace("{first}", firstName(name)) };
 }
 
+
+// ---------------------------------------------------------------- the prayer typed inside a name
+// Hayah (4 Dec 2026): customers often type the prayer inside the name ("والدي محمد رحمه الله", "أمي (حفظها الله)",
+// "خالد - حفظه اللّه"). These find حفظه/حفظها/حفظهم الله and رحمه/رحمها/رحمهم الله however they are written: with or
+// without tashkeel or tatweel, ة for ه, no space or extra spaces, in brackets or after a dash, ﷲ, أ/إ before الله.
+// Mirrors find_dua / split_dua in backend/app/services/prayers.py; keep the two in step.
+const MARK = "[\\u0610-\\u061A\\u064B-\\u065F\\u0670\\u06D6-\\u06ED\\u0640]";
+/** Lets tashkeel and tatweel sit after any Arabic letter (or [letter class]) of a pattern. */
+function tolerant(pattern: string): string {
+  let out = "", cls: string | null = null;
+  for (const ch of pattern) {
+    if (cls !== null) { cls += ch; if (ch === "]") { out += `(?:${cls}${MARK}*)`; cls = null; } }
+    else if (ch === "[") cls = ch;
+    else if (ch >= "ء" && ch <= "ي") out += `(?:${ch}${MARK}*)`;
+    else out += ch;
+  }
+  return out;
+}
+const ALLAH = "(?:[اأإآ]لل[هةہ]|ﷲ)"; // the alef is needed, so "رحمهالله" reads رحمه + الله
+const DSEP = "[\\s\\-–—_ـ]*";
+const DUA_CORE = `(?:(?<rw>رحم[ةه])${DSEP}${ALLAH}\\s*(?<rwf>عليهما|عليهم|عليها|عليه)|ي?(?<stem>رحم|حفظ)(?<suf>هما|هم|ها|هن|ه|ة)${DSEP}${ALLAH}(?:\\s*تعال[ىي])?)`;
+const NOT_LETTER_BEFORE = "(?<![\\u0621-\\u064A])", NOT_LETTER_AFTER = "(?![\\u0621-\\u064A])";
+const DUA_RE = () => new RegExp(NOT_LETTER_BEFORE + tolerant(DUA_CORE) + NOT_LETTER_AFTER, "g");
+const DUA_STRIP = new RegExp("[\\s(\\[{«\"'\\-–—_،,:]*" + NOT_LETTER_BEFORE + tolerant(DUA_CORE)
+  + tolerant("(?:\\s+و(?:غفر|رحم)\\s*(?:لهما|لهم|لها|له))?") + NOT_LETTER_AFTER + "[\\s)\\]}»\"'\\-–—_،,.]*", "g");
+const unmark = (x?: string) => (x || "").replace(new RegExp(MARK, "g"), "");
+const TYPED_SHORT: Partial<Record<DuaKind, string>> = { living_m: "حفظه الله", living_f: "حفظها الله", living_group: "حفظهم الله",
+  dead_m: "رحمه الله", dead_f: "رحمها الله", dead_group: "رحمهم الله", dead_neutral: "رحمة الله" };
+
+function typedKind(g: Record<string, string | undefined>): DuaKind {
+  if (g.rw) { const f = unmark(g.rwf); return f === "عليه" ? "dead_m" : f === "عليها" ? "dead_f" : "dead_group"; }
+  const suf = unmark(g.suf);
+  if (unmark(g.stem) === "حفظ") return suf === "ه" || suf === "ة" ? "living_m" : suf === "ها" ? "living_f" : "living_group";
+  return suf === "ه" ? "dead_m" : suf === "ة" ? "dead_neutral" : suf === "ها" ? "dead_f" : "dead_group";
+}
+
+/** The prayer typed in a name: kind, sure and the standard spelling, or null when there is none. */
+export function findDua(text: string | null | undefined): { kind: DuaKind; sure: boolean; phrase: string | null } | null {
+  const kinds = [...(text || "").matchAll(DUA_RE())].map((m) => typedKind(m.groups || {}));
+  if (!kinds.length) return null;
+  const uniq = [...new Set(kinds)];
+  let kind: DuaKind;
+  if (uniq.length === 1) kind = uniq[0];
+  else if (uniq.every((k) => k.startsWith("living"))) kind = "living_group";
+  else if (uniq.every((k) => k.startsWith("dead"))) kind = "dead_group";
+  else return { kind: "neutral", sure: false, phrase: null };
+  return { kind, sure: kind !== "dead_neutral", phrase: TYPED_SHORT[kind] || null };
+}
+
+/** The name without the typed prayer(s) and the brackets or dashes around them. */
+export function stripDua(text: string | null | undefined): string {
+  return (text || "").split("\n").map((l) => l.replace(DUA_STRIP, " ").replace(/\s+/g, " ").replace(/^[\s\-–—_ـ،,:]+|[\s\-–—_ـ،,:]+$/g, ""))
+    .filter(Boolean).join("\n");
+}
+
+/** ["والدي محمد", "رحمه الله"] from "والدي محمد (رحمه اللّه)"; [text, null] when there is no prayer. */
+export function splitDua(text: string | null | undefined): [string, string | null] {
+  const f = findDua(text);
+  return f?.phrase ? [stripDua(text), f.phrase] : [(text || "").trim(), null];
+}
+
 /** Picks the prayer from the dedication text using clear words only (المرحوم، أم، فاعل خير ...).
  * sure=false means gender or living/deceased is not clear: a neutral prayer is used and staff confirm.
  * The same rules run on the server for automatic drafts (backend/app/services/prayers.py). */
@@ -269,6 +330,8 @@ export function classifyDua(text: string): { kind: DuaKind; sure: boolean } {
   const F = "(?:والدتي|امي|أمي|جدتي|زوجتي|ابنتي|بنتي|اختي|أختي|خالتي|عمتي)";
   const M = "(?:ابي|أبي|جدي|زوجي|ابني|اخي|أخي|خالي|عمي)";
   if (!n) return { kind: "neutral", sure: false };
+  const typed = findDua(text); // a prayer typed in the name is the clearest sign of all
+  if (typed) return { kind: typed.kind, sure: typed.sure };
   if (/^فاعلة (ال)?خير/.test(n)) return { kind: "anon_f", sure: true };
   if (/^فاعل (ال)?خير/.test(n)) return { kind: "anon_m", sure: true };
   if (/أرواح|ارواح|موتانا|موتى|المرحومين|المرحومون|الأموات|الاموات|المتوفين|رحمهم الله|روح والدي(ه|ها|نا|ّ)/.test(n)) return { kind: "dead_group", sure: true };
@@ -302,7 +365,7 @@ const FOOTER = { footer_site: "HayahFoundation.com", footer_org: "تنفيذ م�
 const NAME_LEAD = /^[\s:،,.\-]*(?:(?:صدق[ةه](?:\s+جاري[ةه])?|وقف|إهداء|اهداء|هدية|ثواب)(?:\s*[:،,]\s*|\s+|$))?(?:(?:عن|على|إلى|الى|لـ)(?:\s*[:،,]\s*|\s+))?(?:(?:لروح|روح|لأرواح|لارواح|أرواح|ارواح)(?:\s*[:،,]\s*|\s+))?/;
 const NAME_PRAYER = /\s*\(?\s*(?:(?:رحم|يرحم|غفر|تقبل|حفظ|يحفظ)(?:ه|ها|هم|هما|هن)?\s+الله(?:\s+(?:له|لها|لهم|لهما|منه|منها|منهم|منهما))?|رحم[ةه]\s+الله\s+(?:عليه|عليها|عليهم|عليهما))(?:\s+(?:تعالى|جميعا|جميعاً))?(?:\s+و(?:غفر|رحم)\s*(?:له|لها|لهم|لهما))?\s*\)?/g;
 export function plaqueName(text: string | null | undefined): string {
-  const lines = (text || "").split("\n").map((l) => l.replace(NAME_PRAYER, " ").replace(NAME_LEAD, "").replace(/\s+/g, " ").replace(/^[\s:،,.\-–]+|[\s:،,.\-–]+$/g, ""));
+  const lines = stripDua(text).split("\n").map((l) => l.replace(NAME_PRAYER, " ").replace(NAME_LEAD, "").replace(/\s+/g, " ").replace(/^[\s:،,.\-–]+|[\s:،,.\-–]+$/g, ""));
   return lines.filter(Boolean).join("\n");
 }
 

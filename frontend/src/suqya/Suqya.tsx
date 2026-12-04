@@ -9,6 +9,8 @@ import { EDITORS, MANAGERS, useAuth } from "../App";
 import { useI18n } from "../i18n";
 import { ErrorBox, Field, toast } from "../ui";
 import { PhoneField } from "../PhoneField";
+import { WaPhoneIcon } from "../WaPhone";
+import { splitDua } from "../plaque/render";
 import DesignerTabs from "../plaque/DesignerTabs";
 import { FONTS } from "../plaque/fonts";
 import { isPhoneDevice, waLink, waProblem, WaIcon } from "../plaque/flow";
@@ -53,7 +55,8 @@ function OrderFields({ f, set, no, setNo, noHint }: { f: OrderForm; set: (k: key
       <Field label={t("sq_qty")}><input type="number" min={1} value={f.quantity || ""} onChange={(e) => set("quantity", Number(e.target.value) || 0)} /></Field>
       <Field label={t("sq_price")}><input type="number" min={0} step="0.01" value={f.sale_price ?? ""} onChange={(e) => set("sale_price", e.target.value === "" ? null : Number(e.target.value))} /></Field>
       <div className="span2"><Field label={t("sq_name")} hint={t("sq_name_hint")}>
-        <textarea dir="rtl" rows={2} value={f.donor_name || ""} onChange={(e) => set("donor_name", e.target.value)} /></Field></div>
+        <textarea dir="rtl" rows={2} value={f.donor_name || ""} onChange={(e) => set("donor_name", e.target.value)}
+          onBlur={() => { const [name, phrase] = splitDua(f.donor_name); if (phrase) { set("donor_name", name); set("dua", phrase); } }} /></Field></div>
       <div className="span2"><Field label={t("sq_dua")}>
         <div className="chips">
           {DUAS.map((x) => <button type="button" key={x} className={`chip${f.dua === x ? " on" : ""}`} onClick={() => set("dua", x)}>{x}</button>)}
@@ -130,7 +133,7 @@ function ListAndNew({ standalone }: { standalone?: boolean }) {
     <ErrorBox error={error} />
     {showNew && <div className="card" style={{ marginBottom: 14 }}>
       <h2 style={{ marginTop: 0 }}>＋ {t("sq_new")}</h2>
-      <OrderFields f={f} set={(k, v) => setF({ ...f, [k]: v })} no={no} setNo={setNo} />
+      <OrderFields f={f} set={(k, v) => setF((x) => ({ ...x, [k]: v }))} no={no} setNo={setNo} />
       <div className="actions" style={{ justifyContent: "flex-start" }}>
         <button className="primary" disabled={busy || !f.donor_name?.trim()} onClick={create}>💾 {t("sq_create")}</button>
         <span className="muted" style={{ fontSize: 13 }}>{t("sq_create_help")}</span>
@@ -146,7 +149,8 @@ function ListAndNew({ standalone }: { standalone?: boolean }) {
             <tr key={o.suqya_no} className="clickable" onClick={() => nav(`/plaque/suqya/${o.suqya_no}`)}>
               <td className="mono"><Link to={`/plaque/suqya/${o.suqya_no}`}>{o.suqya_no}</Link></td>
               <td>{fmtDate(o.order_date)}</td><td>{o.donor_name || "—"}{o.dua ? <span className="muted"> · {o.dua}</span> : null}</td>
-              <td>{o.quantity}</td><td>{o.customer_name || o.customer_phone || "—"}</td>
+              <td>{o.quantity}</td><td><span className="phone-wa">{o.customer_name || o.customer_phone || "—"}
+                {o.customer_phone && <WaPhoneIcon e164={o.customer_phone_e164} status={o.customer_phone_status} />}</span></td>
               <td>{o.sale_price != null ? money(o.sale_price) : "—"}</td>
               <td>{o.shopify_order ? <span className="mono">{o.shopify_order}</span> : "—"}{o.sales_source ? <div className="muted" style={{ fontSize: 12 }}>{o.sales_source}</div> : null}</td>
               <td>{o.sent_at ? <span className="badge ok">✓ {t("sq_sent")}</span> : o.plaque_saved_at ? <span className="badge">{t("sq_saved_badge")}</span> : <span className="muted">—</span>}</td>
@@ -195,7 +199,7 @@ function Editor({ no }: { no: string }) {
   if (error) return <><DesignerTabs on="suqya" /><ErrorBox error={error} /></>;
   if (!o || !f || !design) return <p className="muted">{t("loading")}</p>;
   const setOrder = (k: keyof OrderForm, v: any) => {
-    setF({ ...f, [k]: v }); setDirty(true);
+    setF((x) => x && { ...x, [k]: v }); setDirty(true);
     // a new date writes its month on the plaque again (a typed plaque date is replaced)
     if (k === "order_date" && ds.month_text !== undefined) { const { month_text: _m, ...rest } = ds; setDs(rest); }
   };
@@ -238,7 +242,11 @@ function Editor({ no }: { no: string }) {
     <Field key={k} label={label}><input dir={dir} value={String(design[k] ?? "")} onChange={(e) => setD(k, e.target.value)} /></Field>);
   return <>
     <div className="topbar">
-      <div><Link to="/plaque/suqya" className="muted">‹ {t("sq_title")}</Link><h1>💧 {t("sq_plaque")} · <span className="mono">{no}</span></h1></div>
+      <div><Link to="/plaque/suqya" className="muted">‹ {t("sq_title")}</Link><h1>💧 {t("sq_plaque")} · <span className="mono">{no}</span></h1>
+        {(o.customer_name || o.customer_phone) && <div className="phone-wa" style={{ marginTop: 4 }}>
+          <span>{t("sq_customer")}: <b>{o.customer_name || "—"}</b></span>
+          {o.customer_phone && <><bdi dir="ltr" className="mono muted">{o.customer_phone_e164 || o.customer_phone}</bdi>
+            <WaPhoneIcon e164={o.customer_phone_e164} status={o.customer_phone_status} /></>}</div>}</div>
       <div className="actions" style={{ margin: 0, flexWrap: "wrap" }}>
         <Opener />
         <SuqyaSend o={o} f={f} design={design} before={() => (dirty ? save(true) : Promise.resolve(true))} onSent={take} />

@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.deps import MANAGERS, PROJECT_CREATORS, require_roles
 from app.models import Suqya, User, utcnow
-from app.services import phones
+from app.services import phones, prayers
 from app.services import suqya as svc
 from app.services.audit import audit
 from app.services.settings_store import get_setting, set_setting
@@ -92,6 +92,8 @@ def _apply(s: Suqya, body: SuqyaIn, fields: set[str]) -> None:
             setattr(s, k, v)
     if fields & {"customer_phone", "customer_phone_country"}:
         phones.apply(s)
+    if "donor_name" in fields:
+        prayers.separate(s)
 
 
 @router.get("")

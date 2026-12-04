@@ -9,6 +9,7 @@ import { EDITORS, MANAGERS, useAuth } from "../App";
 import { useI18n } from "../i18n";
 import { ErrorBox, Field, toast } from "../ui";
 import { PhoneField } from "../PhoneField";
+import { WaPhoneIcon } from "../WaPhone";
 import DesignerTabs from "../plaque/DesignerTabs";
 import { FONTS } from "../plaque/fonts";
 import { isPhoneDevice, waLink, waProblem, WaIcon } from "../plaque/flow";
@@ -146,7 +147,8 @@ function ListAndNew({ standalone }: { standalone?: boolean }) {
             <tr key={o.suqya_no} className="clickable" onClick={() => nav(`/plaque/suqya/${o.suqya_no}`)}>
               <td className="mono"><Link to={`/plaque/suqya/${o.suqya_no}`}>{o.suqya_no}</Link></td>
               <td>{fmtDate(o.order_date)}</td><td>{o.donor_name || "—"}{o.dua ? <span className="muted"> · {o.dua}</span> : null}</td>
-              <td>{o.quantity}</td><td>{o.customer_name || o.customer_phone || "—"}</td>
+              <td>{o.quantity}</td><td><span className="phone-wa">{o.customer_name || o.customer_phone || "—"}
+                {o.customer_phone && <WaPhoneIcon e164={o.customer_phone_e164} status={o.customer_phone_status} />}</span></td>
               <td>{o.sale_price != null ? money(o.sale_price) : "—"}</td>
               <td>{o.shopify_order ? <span className="mono">{o.shopify_order}</span> : "—"}{o.sales_source ? <div className="muted" style={{ fontSize: 12 }}>{o.sales_source}</div> : null}</td>
               <td>{o.sent_at ? <span className="badge ok">✓ {t("sq_sent")}</span> : o.plaque_saved_at ? <span className="badge">{t("sq_saved_badge")}</span> : <span className="muted">—</span>}</td>
@@ -238,7 +240,11 @@ function Editor({ no }: { no: string }) {
     <Field key={k} label={label}><input dir={dir} value={String(design[k] ?? "")} onChange={(e) => setD(k, e.target.value)} /></Field>);
   return <>
     <div className="topbar">
-      <div><Link to="/plaque/suqya" className="muted">‹ {t("sq_title")}</Link><h1>💧 {t("sq_plaque")} · <span className="mono">{no}</span></h1></div>
+      <div><Link to="/plaque/suqya" className="muted">‹ {t("sq_title")}</Link><h1>💧 {t("sq_plaque")} · <span className="mono">{no}</span></h1>
+        {(o.customer_name || o.customer_phone) && <div className="phone-wa" style={{ marginTop: 4 }}>
+          <span>{t("sq_customer")}: <b>{o.customer_name || "—"}</b></span>
+          {o.customer_phone && <><bdi dir="ltr" className="mono muted">{o.customer_phone_e164 || o.customer_phone}</bdi>
+            <WaPhoneIcon e164={o.customer_phone_e164} status={o.customer_phone_status} /></>}</div>}</div>
       <div className="actions" style={{ margin: 0, flexWrap: "wrap" }}>
         <Opener />
         <SuqyaSend o={o} f={f} design={design} before={() => (dirty ? save(true) : Promise.resolve(true))} onSent={take} />

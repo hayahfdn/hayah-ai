@@ -69,6 +69,7 @@ export async function fileUrl(path: string): Promise<string> {
 }
 export interface Sacrifice {
   id: number; sacrifice_no: number; order_date: string | null; donor_name: string | null; received_date: string | null;
+  customer_phone?: string | null; customer_phone_e164?: string | null; customer_phone_country?: string | null; customer_phone_status?: string | null;
   delivery_date: string | null; delivery_status?: string; delivery_estimated?: boolean; contractor_id: number | null; animal_type: string | null; cost: string | null; sale_price: string | null;
   currency: string; payment_method: string | null; extras: string | null; sales_source: string | null; source_group?: string | null; shopify_order: string | null;
   parent_project_id?: number | null; parent_well_id?: number | null;

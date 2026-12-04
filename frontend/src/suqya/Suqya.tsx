@@ -10,6 +10,7 @@ import { useI18n } from "../i18n";
 import { ErrorBox, Field, toast } from "../ui";
 import { PhoneField } from "../PhoneField";
 import { WaPhoneIcon } from "../WaPhone";
+import { splitDua } from "../plaque/render";
 import DesignerTabs from "../plaque/DesignerTabs";
 import { FONTS } from "../plaque/fonts";
 import { isPhoneDevice, waLink, waProblem, WaIcon } from "../plaque/flow";
@@ -54,7 +55,8 @@ function OrderFields({ f, set, no, setNo, noHint }: { f: OrderForm; set: (k: key
       <Field label={t("sq_qty")}><input type="number" min={1} value={f.quantity || ""} onChange={(e) => set("quantity", Number(e.target.value) || 0)} /></Field>
       <Field label={t("sq_price")}><input type="number" min={0} step="0.01" value={f.sale_price ?? ""} onChange={(e) => set("sale_price", e.target.value === "" ? null : Number(e.target.value))} /></Field>
       <div className="span2"><Field label={t("sq_name")} hint={t("sq_name_hint")}>
-        <textarea dir="rtl" rows={2} value={f.donor_name || ""} onChange={(e) => set("donor_name", e.target.value)} /></Field></div>
+        <textarea dir="rtl" rows={2} value={f.donor_name || ""} onChange={(e) => set("donor_name", e.target.value)}
+          onBlur={() => { const [name, phrase] = splitDua(f.donor_name); if (phrase) { set("donor_name", name); set("dua", phrase); } }} /></Field></div>
       <div className="span2"><Field label={t("sq_dua")}>
         <div className="chips">
           {DUAS.map((x) => <button type="button" key={x} className={`chip${f.dua === x ? " on" : ""}`} onClick={() => set("dua", x)}>{x}</button>)}
@@ -131,7 +133,7 @@ function ListAndNew({ standalone }: { standalone?: boolean }) {
     <ErrorBox error={error} />
     {showNew && <div className="card" style={{ marginBottom: 14 }}>
       <h2 style={{ marginTop: 0 }}>＋ {t("sq_new")}</h2>
-      <OrderFields f={f} set={(k, v) => setF({ ...f, [k]: v })} no={no} setNo={setNo} />
+      <OrderFields f={f} set={(k, v) => setF((x) => ({ ...x, [k]: v }))} no={no} setNo={setNo} />
       <div className="actions" style={{ justifyContent: "flex-start" }}>
         <button className="primary" disabled={busy || !f.donor_name?.trim()} onClick={create}>💾 {t("sq_create")}</button>
         <span className="muted" style={{ fontSize: 13 }}>{t("sq_create_help")}</span>
@@ -197,7 +199,7 @@ function Editor({ no }: { no: string }) {
   if (error) return <><DesignerTabs on="suqya" /><ErrorBox error={error} /></>;
   if (!o || !f || !design) return <p className="muted">{t("loading")}</p>;
   const setOrder = (k: keyof OrderForm, v: any) => {
-    setF({ ...f, [k]: v }); setDirty(true);
+    setF((x) => x && { ...x, [k]: v }); setDirty(true);
     // a new date writes its month on the plaque again (a typed plaque date is replaced)
     if (k === "order_date" && ds.month_text !== undefined) { const { month_text: _m, ...rest } = ds; setDs(rest); }
   };

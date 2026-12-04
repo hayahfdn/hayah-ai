@@ -69,7 +69,7 @@ _NAME_PRAYER = re.compile(r"\s*\(?\s*(?:(?:رحم|يرحم|غفر|تقبل|حف�
 def plaque_name(text: str | None) -> str:
     out = []
     for line in (text or "").split("\n"):
-        line = _NAME_LEAD.sub("", _NAME_PRAYER.sub(" ", line), count=1)
+        line = _NAME_LEAD.sub("", _NAME_PRAYER.sub(" ", prayers.strip_dua(line)), count=1)
         line = re.sub(r"^[\s:،,.\-]+|[\s:،,.\-]+$", "", re.sub(r"\s+", " ", line))
         if line:
             out.append(line)

@@ -145,3 +145,25 @@ def test_plaque_name_keeps_names_and_kinship_only():
     assert plaque_name("الدكتور خالد العتيبي") == "الدكتور خالد العتيبي"
     assert plaque_name("لطيفة محمد") == "لطيفة محمد"
     assert plaque_name("صدقة جارية") == ""
+
+
+def test_prayer_typed_in_the_name_any_spelling():
+    """Hayah, 4 Dec 2026: the six prayers are found however they are typed inside the name."""
+    from app.services.prayers import classify, split_dua
+    cases = {
+        "خالد - حفظه اللّه": ("خالد", "حفظه الله", "living_m"),
+        "أمي فاطمة (حفظها الله)": ("أمي فاطمة", "حفظها الله", "living_f"),
+        "محمد وأحمد حفظهم الله": ("محمد وأحمد", "حفظهم الله", "living_group"),
+        "جدي رَحِمَهُ اللهُ": ("جدي", "رحمه الله", "dead_m"),
+        "سعيد رحمهالله": ("سعيد", "رحمه الله", "dead_m"),
+        "والدتي نورة رحمـها الله تعالى": ("والدتي نورة", "رحمها الله", "dead_f"),
+        "فاطمة رحمها اللة": ("فاطمة", "رحمها الله", "dead_f"),
+        "أجدادنا رحمهم ﷲ": ("أجدادنا", "رحمهم الله", "dead_group"),
+        "والدي رحمه الله ووالدتي رحمها الله": ("والدي ووالدتي", "رحمهم الله", "dead_group"),
+        "حفظة الله أحمد": ("أحمد", "حفظه الله", "living_m"),
+    }
+    for text, (name, phrase, kind) in cases.items():
+        assert split_dua(text) == (name, phrase), text
+        assert classify(text)["kind"] == kind and classify(text)["sure"], text
+    assert split_dua("عبدالرحمن محمد") == ("عبدالرحمن محمد", None)
+    assert classify("عبدالرحمن") ["kind"] == "neutral"

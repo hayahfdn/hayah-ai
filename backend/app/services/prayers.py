@@ -35,7 +35,10 @@ FACTS = {
 def classify(text: str | None) -> dict:
     n = re.sub(r"\s+", " ", _TASHKEEL.sub("", text or "")).strip()
     kind, sure = "neutral", False
-    if n:
+    typed = find_dua(text)  # a prayer typed in the name is the clearest sign of all
+    if typed:
+        kind, sure = typed["kind"], typed["sure"]
+    elif n:
         for pattern, k, s in _RULES:
             if re.search(pattern, n):
                 kind, sure = k, s
@@ -52,3 +55,94 @@ def kind_for(gender: str | None, state: str | None, anonymous: bool = False) -> 
         return None
     return {("male", "living"): "living_m", ("female", "living"): "living_f", ("group", "living"): "living_group",
             ("male", "deceased"): "dead_m", ("female", "deceased"): "dead_f", ("group", "deceased"): "dead_group"}[(gender, state)]
+
+
+# ---------------------------------------------------------------- the prayer typed inside a name
+# Hayah (4 Dec 2026): customers often type the prayer inside the name field ("والدي محمد رحمه الله",
+# "أمي (حفظها الله)", "خالد - حفظه اللّه"). These find حفظه/حفظها/حفظهم الله and رحمه/رحمها/رحمهم الله
+# however they are written: with or without tashkeel or tatweel, ة for ه, no space or extra spaces,
+# in brackets or after a dash, ﷲ, أ/إ before الله. Mirrors DUA_* in frontend/src/plaque/render.ts.
+_MARK = r"[ؐ-ًؚ-ٰٟۖ-ۭـ]"
+
+
+def tolerant(pattern: str) -> str:
+    """Lets tashkeel and tatweel sit after any Arabic letter of the pattern (or after a [letter class])."""
+    out, cls = [], None
+    for ch in pattern:
+        if cls is not None:
+            cls += ch
+            if ch == "]":
+                out.append(f"(?:{cls}{_MARK}*)")
+                cls = None
+        elif ch == "[":
+            cls = ch
+        elif "\u0621" <= ch <= "\u064A":
+            out.append(f"(?:{ch}{_MARK}*)")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+_ALLAH = r"(?:[اأإآ]لل[هةہ]|ﷲ)"  # the alef is needed, so "رحمهالله" reads رحمه + الله
+_SEP = r"[\s\-–—_ـ]*"
+_DUA_CORE = (rf"(?:(?P<rw>رحم[ةه]){_SEP}{_ALLAH}\s*(?P<rwf>عليهما|عليهم|عليها|عليه)"
+             rf"|ي?(?P<stem>رحم|حفظ)(?P<suf>هما|هم|ها|هن|ه|ة){_SEP}{_ALLAH}(?:\s*تعال[ىي])?)")
+_DUA_RE = re.compile(r"(?<![ء-ي])" + tolerant(_DUA_CORE) + r"(?![ء-ي])")
+_DUA_STRIP = re.compile(r"[\s(\[{«\"'\-–—_،,:]*(?<![ء-ي])" + tolerant(_DUA_CORE)
+                        + tolerant(r"(?:\s+و(?:غفر|رحم)\s*(?:لهما|لهم|لها|له))?") + r"(?![ء-ي])[\s)\]}»\"'\-–—_،,.]*")
+_MARKS_RE = re.compile(_MARK)
+SHORT = {"living_m": "حفظه الله", "living_f": "حفظها الله", "living_group": "حفظهم الله",
+         "dead_m": "رحمه الله", "dead_f": "رحمها الله", "dead_group": "رحمهم الله", "dead_neutral": "رحمة الله"}
+
+
+def _kind_of(m: re.Match) -> str:
+    g = {k: _MARKS_RE.sub("", v) if v else v for k, v in m.groupdict().items()}
+    if g.get("rw"):
+        return {"عليه": "dead_m", "عليها": "dead_f"}.get(g["rwf"], "dead_group")
+    suf = g["suf"]
+    if g["stem"] == "حفظ":
+        return {"ه": "living_m", "ة": "living_m", "ها": "living_f"}.get(suf, "living_group")
+    return {"ه": "dead_m", "ة": "dead_neutral", "ها": "dead_f"}.get(suf, "dead_group")
+
+
+def find_dua(text: str | None) -> dict | None:
+    """The prayer typed in a name: {"kind", "sure", "phrase"} (phrase = standard spelling), or None.
+    Several prayers: all living -> group, all deceased -> group, mixed -> not sure."""
+    kinds = [_kind_of(m) for m in _DUA_RE.finditer(text or "")]
+    if not kinds:
+        return None
+    uniq = list(dict.fromkeys(kinds))
+    if len(uniq) == 1:
+        kind = uniq[0]
+    elif all(k.startswith("living") for k in uniq):
+        kind = "living_group"
+    elif all(k.startswith("dead") for k in uniq):
+        kind = "dead_group"
+    else:
+        return {"kind": "neutral", "sure": False, "phrase": None}
+    return {"kind": kind, "sure": kind != "dead_neutral", "phrase": SHORT[kind]}
+
+
+def strip_dua(text: str | None) -> str:
+    """The name without the typed prayer(s), brackets and dashes around them."""
+    lines = [re.sub(r"\s+", " ", _DUA_STRIP.sub(" ", ln)).strip(" -–—_ـ،,:") for ln in (text or "").split("\n")]
+    return "\n".join(ln for ln in lines if ln)
+
+
+def split_dua(text: str | None) -> tuple[str, str | None]:
+    """("والدي محمد", "رحمه الله") from "والدي محمد (رحمه اللّه)"; (text, None) when there is no prayer."""
+    f = find_dua(text)
+    if not f or not f["phrase"]:
+        return (text or "").strip(), None
+    return strip_dua(text), f["phrase"]
+
+
+def separate(obj, name_field: str = "donor_name", dua_field: str = "dua") -> bool:
+    """Moves a prayer typed in the name into the prayer field (سقيا): "والدي (رحمه الله)" -> name
+    "والدي", prayer "رحمه الله". The prayer in the name wins: it is what the customer wrote."""
+    name, phrase = split_dua(getattr(obj, name_field, None))
+    if not phrase:
+        return False
+    setattr(obj, name_field, name or None)
+    setattr(obj, dua_field, phrase)
+    return True

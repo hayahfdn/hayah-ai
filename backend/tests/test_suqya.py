@@ -68,3 +68,14 @@ def test_suqya_number_can_be_changed_and_next_numbers_follow(client, seeded):
     assert client.get("/api/suqya/300", headers=staff).status_code == 404
     assert client.get("/api/suqya", headers=staff).json()["next_no"] == 351
     assert a["suqya_no"] == 300
+
+
+def test_prayer_typed_in_the_name_is_separated(client, seeded):
+    """Hayah, 4 Dec 2026: "والدي (رحمه الله)" typed as the name becomes name "والدي" and prayer "رحمه الله"."""
+    staff = login(client, "staff@hayah.local")
+    a = client.post("/api/suqya", headers=staff, json={"donor_name": "والدتي نورة - رحمـها اللّه", "dua": "حفظه الله"}).json()
+    assert a["donor_name"] == "والدتي نورة" and a["dua"] == "رحمها الله"
+    p = client.patch(f"/api/suqya/{a['suqya_no']}", headers=staff, json={"donor_name": "عائلة السالم (حفظهم الله)"}).json()
+    assert p["donor_name"] == "عائلة السالم" and p["dua"] == "حفظهم الله"
+    b = client.post("/api/suqya", headers=staff, json={"donor_name": "عبدالرحمن محمد", "dua": "حفظه الله"}).json()
+    assert b["donor_name"] == "عبدالرحمن محمد" and b["dua"] == "حفظه الله"

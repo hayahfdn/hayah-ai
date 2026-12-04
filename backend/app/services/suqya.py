@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import Counter, Suqya
-from app.services import phones
+from app.services import phones, prayers
 from app.services.audit import audit
 
 _BOXES = re.compile(r"(\d[\d,]*)\s*(?:عبوة|عبوات|bottles?|boxes?)", re.I)
@@ -50,6 +50,7 @@ def create(db: Session, fields: dict, *, no: int | None = None, actor=None, acto
         if k == "quantity" and not v:
             continue
         setattr(s, k, v)
+    prayers.separate(s)  # "والدي رحمه الله" typed as the name -> name + prayer (Hayah, 4 Dec 2026)
     phones.apply(s, hints=hints, fallback_country=fallback)
     db.add(s)
     db.flush()

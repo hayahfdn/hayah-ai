@@ -4,12 +4,14 @@ from datetime import date, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal, get_db
 from app.deps import ADMINS, MANAGERS, PROJECT_CREATORS, require_roles
 from app.integrations import shopify as api
-from app.models import Role, User, utcnow
+from app.models import Role, ShopifyOrder, User, utcnow
+from app.services import renumber as rn
 from app.services import secrets_store
 from app.services import shopify as svc
 from app.services import shopify_history as hist
@@ -165,6 +167,19 @@ def orders_list(q: str | None = None, status: str | None = None, page: int = 1,
                 db: Session = Depends(get_db), _: User = Depends(require_roles(SALES_VIEWERS))):
     """«طلبات شوبيفاي»: selling prices only (the same people who see selling prices); no costs."""
     return svc.orders_list(db, q=q, status=status, page=max(1, page))
+
+
+@router.get("/orders/by-number/{number}")
+def order_by_number(number: str, db: Session = Depends(get_db), _: User = Depends(require_roles(SALES_VIEWERS))):
+    """'#1444' / '1444' -> the order's page id, so the order number shown beside a well opens that order."""
+    key = rn.order_key(number)
+    if not key:
+        raise HTTPException(404, "Order not found")
+    r = db.execute(select(ShopifyOrder).where(ShopifyOrder.name.in_([f"#{key}", key]))
+                   .order_by(ShopifyOrder.id.desc()).limit(1)).scalar_one_or_none()
+    if r is None:
+        raise HTTPException(404, "Order not found")
+    return {"id": r.id, "name": r.name, "cancelled": r.cancelled}
 
 
 @router.get("/orders/{order_id}")

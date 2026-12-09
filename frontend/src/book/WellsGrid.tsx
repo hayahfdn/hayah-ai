@@ -15,6 +15,7 @@ import { useIsMobile } from "../nav";
 import PlaqueBadge from "../plaque/PlaqueBadge";
 import WellCards from "./WellCards";
 import { WaPhoneIcon } from "../WaPhone";
+import ShopifyNo from "../ShopifyNo";
 
 const CONSTRUCTION = ["new_order", "scheduled", "in_progress", "completed", "on_hold", "cancelled"];
 const VIDEO = ["none", "raw_received", "processing", "in_review", "completed"];
@@ -74,9 +75,9 @@ export default function WellsGrid({ month, contractorId, height, title }: { mont
     const c: (ColDef<Project> | false)[] = [
       // Hayah 2026-11-21: the customer's name comes first, then the number.
       col("customer_name", { width: 180, cellClass: "strong", pinned: lang === "ar" ? "right" : "left" }),
-      col("well_id", { editable: false, pinned: lang === "ar" ? "right" : "left", width: 96, filter: "agNumberColumnFilter",
+      col("well_id", { editable: false, pinned: lang === "ar" ? "right" : "left", width: 178, filter: "agNumberColumnFilter",
         cellClass: "well-no cell-link", valueFormatter: (p) => (p.node?.isRowPinned() ? t("total_row") : String(p.value ?? "")),
-        cellRenderer: (p: any) => (p.node.isRowPinned() || !p.data ? p.valueFormatted : <span className="no-cell">{p.value}<OpenIcon no={p.value} /></span>),
+        cellRenderer: (p: any) => (p.node.isRowPinned() || !p.data ? p.valueFormatted : <span className="no-cell">{p.value}<OpenIcon no={p.value} /><ShopifyNo order={p.data.shopify_order} /></span>),
         cellClassRules: { "id-done": (p) => p.data?.delivery_status === "delivered", "id-wait": (p) => p.data?.delivery_status === "pending" } }),
       { colId: "plaque", headerName: t("plaque"), width: 118, editable: false, sortable: false,
         filter: false, cellClass: "plaque-cell",

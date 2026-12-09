@@ -1148,3 +1148,18 @@ tr.clickable { cursor: pointer; }
   .sd-dl.sd-info { grid-template-columns: 1fr; gap: 2px; }
   .sd-dl.sd-info dd { margin-bottom: 8px; }
 }
+
+/* Shopify order number beside a well's number (Hayah, 9 Dec 2026) */
+.shop-no { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 999px; border: 1px solid #b7dfc2;
+  background: #eefaf1; color: #1f7a3d; font: 600 12px/1.5 inherit; font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate;
+  white-space: nowrap; margin-inline-start: 6px; vertical-align: middle; }
+.shop-no::before { content: ""; width: 11px; height: 11px; background: currentColor; flex: none;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 5h10l-1 9H4L3 5Zm2 0a3 3 0 0 1 6 0' fill='none' stroke='black' stroke-width='1.7' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 5h10l-1 9H4L3 5Zm2 0a3 3 0 0 1 6 0' fill='none' stroke='black' stroke-width='1.7' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat; }
+button.shop-no { cursor: pointer; min-height: 0; height: auto; box-shadow: none; padding: 1px 7px; font-size: 12px; line-height: 1.5; }
+.hayah-grid .shop-no { line-height: 1.4; }
+button.shop-no:hover, button.shop-no:focus-visible { background: #1f7a3d; color: #fff; border-color: #1f7a3d; outline: none; }
+.shop-no.big, button.shop-no.big { font-size: 14px; padding: 3px 10px; }
+.well-card header .shop-no, .well-card header button.shop-no { font-size: 14px; padding: 4px 10px; }
+.no-cell .shop-no { margin-inline-start: 0; }
+

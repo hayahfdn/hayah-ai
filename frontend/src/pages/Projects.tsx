@@ -9,6 +9,7 @@ import ProjectForm from "./ProjectForm";
 import PlaqueBadge from "../plaque/PlaqueBadge";
 import { AddonChips } from "../AddonPicker";
 import { WaPhoneIcon } from "../WaPhone";
+import ShopifyNo from "../ShopifyNo";
 
 export default function Projects() {
   const { t, st, fmtDate, num } = useI18n();
@@ -58,7 +59,7 @@ export default function Projects() {
           <tbody>
             {data?.items.map((p) => (
               <tr key={p.id} onClick={() => nav(`/projects/${p.well_id}`)} style={{ cursor: "pointer", background: p.contractor?.color || undefined }}>
-                <td className="row-head"><Link to={`/projects/${p.well_id}`} className="well-no">{p.well_id}</Link><OpenIcon no={p.well_id} /> {p.is_sample && <span className="badge">{t("sample")}</span>}</td>
+                <td className="row-head"><Link to={`/projects/${p.well_id}`} className="well-no">{p.well_id}</Link><OpenIcon no={p.well_id} /><ShopifyNo order={p.shopify_order} /> {p.is_sample && <span className="badge">{t("sample")}</span>}</td>
                 <td><PlaqueBadge p={p} compact /></td>
                 <td className="strong"><span className="phone-wa">{p.customer_name || "—"}{p.customer_phone && <WaPhoneIcon e164={p.customer_phone_e164} status={p.customer_phone_status} />}</span></td><td>{p.well_type || "—"}</td><td><AddonChips value={p.extras} /></td>
                 <td>{p.contractor?.name || "—"}</td><td><Status v={p.construction_status} /></td><td><Status v={p.delivery_status} /></td>

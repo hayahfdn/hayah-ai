@@ -13,6 +13,7 @@ import PlaqueBadge from "../plaque/PlaqueBadge";
 import * as I from "../icons";
 import DeliveryTrio from "./DeliveryTrio";
 import { WaPhoneIcon } from "../WaPhone";
+import ShopifyNo from "../ShopifyNo";
 
 export default function ProjectDetail() {
   const { wellId } = useParams();
@@ -53,7 +54,7 @@ export default function ProjectDetail() {
       <section className="card proj-head">
         <div className="ph-main">
           <Link to="/projects" className="crumb">‹ {t("nav_projects")}</Link>
-          <h1><span className="ph-kind"><I.Droplets size={22} /></span>{t("well_id")} <span className="mono ph-no">{d.well_id}</span>
+          <h1><span className="ph-kind"><I.Droplets size={22} /></span>{t("well_id")} <span className="mono ph-no">{d.well_id}</span><ShopifyNo order={d.shopify_order} big />
             {d.is_sample && <span className="badge">{t("sample")}</span>}{d.merged_into_id && <span className="badge warn">merged</span>}</h1>
           <div className="ph-who">{d.customer_name || "—"}</div>
           <div className="ph-chips">
@@ -61,7 +62,6 @@ export default function ProjectDetail() {
             {d.contractor ? <span className="pchip"><span className="swatch" style={{ background: d.contractor.color || "#ccc" }} />{d.contractor.code} · {d.contractor.name}</span>
               : <span className="pchip warn"><I.HardHat size={14} />{t("ph_no_contractor")}</span>}
             {d.order_date && <span className="pchip"><I.CalendarDays size={14} />{fmtDate(d.order_date)}</span>}
-            {d.shopify_order && <span className="pchip"><I.Hash size={14} />Shopify {d.shopify_order}</span>}
           </div>
         </div>
         <div className="ph-side">

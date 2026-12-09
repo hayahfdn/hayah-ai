@@ -12,6 +12,7 @@ import OpenIcon from "../OpenIcon";
 import { WaPhoneIcon } from "../WaPhone";
 import { sum, useMoney } from "./grid";
 import { splitAddons } from "../AddonPicker";
+import ShopifyNo from "../ShopifyNo";
 
 const PAGE = 60;
 
@@ -53,7 +54,7 @@ export default function WellCards({ rows, quick, colorById, contractors, showSal
             <article key={p.id} className="well-card" style={color ? { background: color } : undefined}
               onClick={() => go(`/projects/${p.well_id}`)}>
               <header>
-                <span className="well-no">{p.well_id}</span><OpenIcon no={p.well_id} />
+                <span className="well-no">{p.well_id}</span><OpenIcon no={p.well_id} /><ShopifyNo order={p.shopify_order} />
                 {p.well_type && <span className="chip">{p.well_type}</span>}
                 {splitAddons(p.extras).map((a) => <span key={a} className="chip addon">＋ {a}</span>)}
                 <span className="grow" />

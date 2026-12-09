@@ -60,3 +60,14 @@ def test_order_detail_roles(client, shop):
     assert client.get(f"/api/shopify/orders/{oid}").status_code == 401
     assert client.get("/api/shopify/orders/999999", headers=staff).status_code == 404
     assert client.get(f"/api/shopify/orders/{oid}", headers=login(client, "p1@hayah.local")).status_code == 403
+
+
+def test_order_by_number(client, shop):
+    post_webhook(client, order(oid=9103, name="#4103"), wid="d3")
+    staff = login(client, "staff@hayah.local")
+    oid = client.get("/api/shopify/orders/list", headers=staff).json()["orders"][0]["id"]
+    for n in ("4103", "%234103"):  # the page sends the digits; an encoded # also works
+        r = client.get(f"/api/shopify/orders/by-number/{n}", headers=staff)
+        assert r.status_code == 200 and r.json()["id"] == oid, n
+    assert client.get("/api/shopify/orders/by-number/9999", headers=staff).status_code == 404
+    assert client.get("/api/shopify/orders/by-number/4103", headers=login(client, "p1@hayah.local")).status_code == 403

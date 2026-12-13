@@ -180,6 +180,7 @@ export default function App() {
             <Route path="/contractor/:code" element={<ContractorWells />} />
             <Route path="/plaque" element={<Suspense fallback={null}><PlaqueDesigner key="well" /></Suspense>} />
             <Route path="/plaque/certificate" element={<Suspense fallback={null}><CertificatePage key="c0" /></Suspense>} />
+            <Route path="/plaque/certificate/free" element={<Suspense fallback={null}><CertificatePage key="cf" free /></Suspense>} />
             <Route path="/plaque/certificate/:wellId" element={<Suspense fallback={null}><CertificatePage key="c1" /></Suspense>} />
             <Route path="/plaque/contract" element={<Suspense fallback={null}><ContractPage key="k0" /></Suspense>} />
             <Route path="/plaque/contract/:kind/:no" element={<Suspense fallback={null}><ContractPage key="k1" /></Suspense>} />

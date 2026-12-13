@@ -9,7 +9,7 @@ import { EDITORS, useAuth } from "../App";
 import { useI18n } from "../i18n";
 import { ErrorBox, Field, toast } from "../ui";
 import { isPhoneDevice, waLink, waProblem, WaIcon } from "../plaque/flow";
-import { WELL_ICONS } from "../plaque/render";
+import { normIcon, WELL_ICONS } from "../plaque/render";
 import { FONTS } from "../plaque/fonts";
 import DesignerTabs from "../plaque/DesignerTabs";
 import { saveToPhotos } from "../plaque/photos";
@@ -194,10 +194,84 @@ const FIELDS: [keyof CertDesign, string, "text" | "area"][] = [
   ["number_label", "cert_f_number_label", "text"], ["country_label", "cert_f_country_label", "text"], ["dua", "cert_f_dua", "text"], ["site", "cert_f_site", "text"],
 ];
 
-/** /certificate/:wellId — edit every line, see it live, save, download and send. */
-export default function CertificatePage() {
-  const { wellId } = useParams();
+/** Every line of the certificate, the names font and size, the icon and the stamp. */
+function CertForm({ d, set }: { d: CertDesign; set: (k: keyof CertDesign, v: any) => void }) {
   const { t, lang } = useI18n();
+  const icon = d.icon === "pump" || d.icon === "none" ? d.icon : normIcon(d.icon);
+  return (
+    <div className="cert-form">
+      {FIELDS.map(([k, label, kind]) => (
+        <Field key={k} label={t(label)}>{kind === "area"
+          ? <textarea dir="rtl" rows={k === "names" ? 3 : 2} value={String(d[k] ?? "")} onChange={(e) => set(k, e.target.value)} />
+          : <input dir={k === "site" ? "ltr" : "rtl"} value={String(d[k] ?? "")} onChange={(e) => set(k, e.target.value)} />}</Field>))}
+      <Field label={t("cert_f_names_font")}>
+        <select value={d.names_font || "Cairo"} onChange={(e) => set("names_font", e.target.value)} style={{ fontFamily: `'${d.names_font || "Cairo"}'` }}>
+          {FONTS.map((f) => <option key={f.family} value={f.family} style={{ fontFamily: `'${f.family}'` }}>{lang === "ar" ? `${f.ar} · ${f.en}` : `${f.en} · ${f.ar}`}</option>)}
+        </select></Field>
+      <Field label={`${t("cert_f_names_size")} (${d.names_size}%)`}>
+        <input type="range" min={60} max={130} step={5} value={d.names_size} onChange={(e) => set("names_size", Number(e.target.value))} /></Field>
+      <Field label={t("cert_f_icon")}>
+        <select value={icon} onChange={(e) => set("icon", e.target.value)}>
+          <option value="pump">{lang === "ar" ? "مضخة (رسم بسيط)" : "Pump (simple drawing)"}</option>
+          {WELL_ICONS.map((i) => <option key={i.key} value={i.key}>{lang === "ar" ? i.ar : i.en}</option>)}
+          <option value="none">{t("pl_none")}</option></select></Field>
+      <label className="check"><input type="checkbox" checked={d.show_stamp} onChange={(e) => set("show_stamp", e.target.checked)} /> {t("cert_f_stamp")}</label>
+    </div>);
+}
+
+/** Either fill from a project number (the default) or write the whole certificate by hand. */
+function ModeSwitch({ free }: { free: boolean }) {
+  const { t } = useI18n();
+  const nav = useNavigate();
+  return <div className="seg cert-mode" role="group" style={{ margin: "0 0 12px" }}>
+    <button type="button" className={free ? "" : "on"} onClick={() => free && nav("/plaque/certificate")}>🔢 {t("cert_mode_project")}</button>
+    <button type="button" className={free ? "on" : ""} onClick={() => !free && nav("/plaque/certificate/free")}>✍️ {t("cert_mode_free")}</button>
+  </div>;
+}
+
+const FREE_KEY = "hayah.certificate.free";
+const blankCert = () => defaultCert({ names: "", project_type: "حفر بئر مياه", month: "", year: String(new Date().getFullYear()),
+  number: "", country: "", date_guessed: false, well_type: null });
+
+/** /plaque/certificate/free: a certificate written by hand, not tied to an order (Hayah, 13 Dec 2026).
+ *  Every line is typed; the draft stays on this device until it is cleared. Download or save to photos. */
+function FreeCertificate() {
+  const { t } = useI18n();
+  const [d, setD] = useState<CertDesign>(() => {
+    try { const v = JSON.parse(localStorage.getItem(FREE_KEY) || "null"); if (v && typeof v === "object") return { ...blankCert(), ...v }; } catch { /* ignore */ }
+    return blankCert();
+  });
+  useEffect(() => { try { localStorage.setItem(FREE_KEY, JSON.stringify(d)); } catch { /* ignore */ } }, [d]);
+  const set = (k: keyof CertDesign, v: any) => setD({ ...d, [k]: v });
+  const fname = `certificate-${(d.number || "free").replace(/[^\w-]+/g, "")}.png`;
+  return <>
+    <div className="topbar">
+      <div><span className="muted">{t("nav_plaque")}</span><h1>📜 {t("cert_title")} · {t("cert_mode_free")}</h1></div>
+      <div className="actions" style={{ margin: 0, flexWrap: "wrap" }}>
+        <button onClick={async () => saveBlob(await certificatePng(d, 2), fname)}>⬇ {t("cert_download")}</button>
+        <CertificatePhotos design={d} no={d.number || "free"} className="" />
+      </div>
+    </div>
+    <DesignerTabs on="certificate" />
+    <ModeSwitch free />
+    <div className="cert-editor">
+      <div className="card cert-preview-card"><CertificatePreview d={d} /></div>
+      <div className="card">
+        <p className="muted" style={{ marginTop: 0 }}>{t("cert_free_help")}</p>
+        <CertForm d={d} set={set} />
+        <div className="actions" style={{ justifyContent: "flex-start" }}>
+          <button onClick={() => setD(blankCert())}>↺ {t("cert_free_clear")}</button>
+        </div>
+      </div>
+    </div>
+  </>;
+}
+
+/** /certificate/:wellId — edit every line, see it live, save, download and send. */
+export default function CertificatePage({ free = false }: { free?: boolean }) {
+  const { wellId: rawId } = useParams();
+  const wellId = free ? undefined : rawId;
+  const { t } = useI18n();
   const { can } = useAuth();
   const c = useCertificate(wellId);
   const nav = useNavigate();
@@ -206,6 +280,7 @@ export default function CertificatePage() {
   const [saving, setSaving] = useState(false);
   useEffect(() => { if (c.design) setD(c.design); }, [c.design]);
   if (!can(...EDITORS)) return <ErrorBox error="403" />;
+  if (free) return <FreeCertificate />;
   const opener = (
     <form style={{ display: "flex", gap: 8 }} onSubmit={(e) => { e.preventDefault(); if (pick.trim()) nav(`/plaque/certificate/${pick.trim()}`); }}>
       <input type="number" placeholder={t("pl_open_well")} value={pick} onChange={(e) => setPick(e.target.value)} style={{ width: 170 }} />
@@ -214,9 +289,10 @@ export default function CertificatePage() {
   if (!wellId) return <>
     <div className="topbar"><div><span className="muted">{t("nav_plaque")}</span><h1>📜 {t("cert_title")}</h1></div>{opener}</div>
     <DesignerTabs on="certificate" />
+    <ModeSwitch free={false} />
     <p className="muted">{t("cert_pick")}</p>
   </>;
-  if (c.error) return <><DesignerTabs on="certificate" wellId={wellId} /><ErrorBox error={c.error} /></>;
+  if (c.error) return <><DesignerTabs on="certificate" wellId={wellId} /><ModeSwitch free={false} /><ErrorBox error={c.error} /></>;
   if (!c.data || !d) return <p className="muted">{t("loading")}</p>;
   const set = (k: keyof CertDesign, v: any) => setD({ ...d, [k]: v });
   const save = async () => {
@@ -236,29 +312,13 @@ export default function CertificatePage() {
       </div>
     </div>
     <DesignerTabs on="certificate" wellId={wellId} />
+    <ModeSwitch free={false} />
     <div className="cert-editor">
       <div className="card cert-preview-card"><CertificatePreview d={d} /></div>
       <div className="card">
         <p className="muted" style={{ marginTop: 0 }}>{t("cert_help")}</p>
         {c.data.defaults.date_guessed && !c.data.design?.month && <p className="missing">⚠ {t("cert_date_guess")}</p>}
-        <div className="cert-form">
-          {FIELDS.map(([k, label, kind]) => (
-            <Field key={k} label={t(label)}>{kind === "area"
-              ? <textarea dir="rtl" rows={k === "names" ? 3 : 2} value={String(d[k] ?? "")} onChange={(e) => set(k, e.target.value)} />
-              : <input dir={k === "site" ? "ltr" : "rtl"} value={String(d[k] ?? "")} onChange={(e) => set(k, e.target.value)} />}</Field>))}
-          <Field label={t("cert_f_names_font")}>
-            <select value={d.names_font || "Cairo"} onChange={(e) => set("names_font", e.target.value)} style={{ fontFamily: `'${d.names_font || "Cairo"}'` }}>
-              {FONTS.map((f) => <option key={f.family} value={f.family} style={{ fontFamily: `'${f.family}'` }}>{lang === "ar" ? `${f.ar} · ${f.en}` : `${f.en} · ${f.ar}`}</option>)}
-            </select></Field>
-          <Field label={`${t("cert_f_names_size")} (${d.names_size}%)`}>
-            <input type="range" min={60} max={130} step={5} value={d.names_size} onChange={(e) => set("names_size", Number(e.target.value))} /></Field>
-          <Field label={t("cert_f_icon")}>
-            <select value={d.icon} onChange={(e) => set("icon", e.target.value)}>
-              <option value="pump">{lang === "ar" ? "مضخة (رسم بسيط)" : "Pump (simple drawing)"}</option>
-              {WELL_ICONS.map((i) => <option key={i.key} value={i.key}>{lang === "ar" ? i.ar : i.en}</option>)}
-              <option value="none">{t("pl_none")}</option></select></Field>
-          <label className="check"><input type="checkbox" checked={d.show_stamp} onChange={(e) => set("show_stamp", e.target.checked)} /> {t("cert_f_stamp")}</label>
-        </div>
+        <CertForm d={d} set={set} />
         <div className="actions" style={{ justifyContent: "flex-start" }}>
           <button onClick={() => setD(defaultCert(c.data!.defaults))}>↺ {t("cert_reset")}</button>
         </div>

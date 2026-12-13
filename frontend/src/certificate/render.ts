@@ -2,7 +2,7 @@
 // HAYAH's own certificate (logo, title, project type, donor names in gold, opening month and year,
 // well number and country boxes, closing prayer, stamp, website). Drawn on a canvas, rule-based.
 import { ensureFont, cssFamily } from "../plaque/fonts";
-import { drawSimplePump, flagArabic, flagFor, iconFor, IconKey, loadImage } from "../plaque/render";
+import { drawSimplePump, flagArabic, flagFor, iconFor, IconKey, loadImage, normIcon } from "../plaque/render";
 import { weightFor } from "../plaque/fonts";
 
 export const CW = 1080, CH = 1640;
@@ -35,8 +35,10 @@ export interface CertAssets { logo: HTMLImageElement | null; stamp: HTMLImageEle
 export async function loadCertAssets(d: CertDesign): Promise<CertAssets> {
   await Promise.all([[400], [600], [700], [800], [900]].map(([w]) => ensureFont(FONT, w)));
   if (d.names_font && d.names_font !== FONT) await ensureFont(d.names_font, weightFor(d.names_font, true));
+  // pictures removed on 13 Dec 2026 (older saved certificates) load the nearest of the four
+  const ic = d.icon === "none" || d.icon === "pump" ? null : normIcon(d.icon);
   const [logo, stamp, icon] = await Promise.all([loadImage("/hayah-logo.png"), loadImage("/certificate-stamp.png"),
-    d.icon === "none" || d.icon === "pump" ? null : loadImage(`/wells/${d.icon}.png`)]);
+    ic ? loadImage(`/wells/${ic}.png`) : Promise.resolve(null)]);
   return { logo, stamp, icon };
 }
 

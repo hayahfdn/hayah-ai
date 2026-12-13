@@ -34,8 +34,8 @@ Code: `frontend/src/plaque/render.ts` (drawing and export), `frontend/src/plaque
   `GET /api/plaques/sacrifices/<No>` returns only plaque fields (never cost or price), so Employees can use it.
   Saved PNGs go to Drive `Plaques/Sacrifices/<No>/`; the design is kept in the audit log (`plaque.saved`).
 - **Well icons** (Hayah, 13 Dec 2026): four only, one per well type: يدوي `hand_pump`, متوسط `one_tank_taps`,
-  عميق `two_tanks_taps`, شمسي `solar`, in `frontend/public/wells/`. Older saved plaques and certificates that used a
-  removed picture (`hand_tank`, `one_tank_wall`, `two_tanks_wall`, simple drawn `pump`, `well`) open with the nearest
+  عميق `deep` (Hayah's own picture), شمسي `solar`, in `frontend/public/wells/`. Older saved plaques and certificates that used a
+  removed picture (`hand_tank`, `one_tank_wall`, `two_tanks_wall`, `two_tanks_taps`, simple drawn `pump`, `well`) open with the nearest
   of the four (`normIcon`). Icon can sit left or right; an uploaded picture or no icon are still possible.
 - **Flags**: Pakistan, Bangladesh, Nepal, India, Tanzania first, then all 22 Arab League countries, then others.
 

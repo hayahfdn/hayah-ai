@@ -76,7 +76,8 @@ def test_replace_updates_in_place_keeps_work_and_deletes_the_rest(setup, db):
     db.commit()
 
     wells = {p.well_id: p for p in db.scalars(select(Project).where(Project.is_sample.is_(False)))}
-    assert set(wells) == {7001, 7002, 7004, 7500}          # 7003 deleted, 7002 kept for its plaque
+    assert set(wells) == {7001, 7002, 7004, 7005}          # 7003 deleted, 7002 kept for its plaque,
+    # the hand-typed 7500 is not in the workbook: numbered right after the sheet's highest number (13 Dec 2026)
     p1 = wells[7001]
     assert p1.id == setup["p1_id"]                         # same record: everything linked to it stays linked
     assert p1.customer_name == "New name" and p1.sale_amount == Decimal("200.00")
@@ -114,7 +115,7 @@ def test_replace_twice_and_remove_afterwards(setup, db, client):
     done = client.post(f"/api/admin/imports/{imports[0]['id']}/remove", headers=admin, params={"apply": True}).json()
     assert done["applied"]
     left = set(db.scalars(select(Project.well_id).where(Project.is_sample.is_(False))))
-    assert left == {7001, 7002, 7500}  # 7001 was edited by hand (its timeline shows it) and 7002 has a plaque: both kept
+    assert left == {7001, 7002, 7005}  # (7500 was renumbered after the sheet) 7001 was edited by hand (its timeline shows it) and 7002 has a plaque: both kept
 
 
 def _book(rows) -> bytes:

@@ -1,0 +1,118 @@
+"""The system's orders follow the Excel workbook (Hayah, 13 Dec 2026): Dec / S Dec / Su sheets are read,
+Shopify orders move to the workbook's numbers, and new numbers continue after the sheet."""
+from datetime import date
+from decimal import Decimal
+
+import openpyxl
+import pytest
+from sqlalchemy import select
+
+WELL_HDR = ["الرقم", "تاريخ الطلب", "اسم البئر", "تاريخ الاستلام", "تاريخ التسليم", "المقاول", "نوع البئر", "التكلفة",
+            "سعر البيع", "الربح", "طريقة الدفع", "الإضافات", "مصدر الشراء", "Shopify", "ملاحظات"]
+SAC_HDR = ["الرقم", "تاريخ الطلب", "اسم الأضحية", "تاريخ الاستلام", "تاريخ التسليم", "المقاول", "نوع الأضحية", "التكلفة",
+           "سعر البيع", "الربح", "طريقة الدفع", "الإضافات", "مصدر الشراء", "Shopify", "ملاحظات", "رقم الهاتف", None,
+           "ملخص حسب نوع الأضحية"]
+SU_HDR = ["الرقم", "تاريخ الطلب", "اسم السقيا", "تاريخ الاستلام", "تاريخ التسليم", "عدد العبوات", "التكلفة", "سعر البيع",
+          "الربح", "طريقة الدفع", "الإضافات", "مصدر الشراء", "Shopify", "ملاحظات"]
+
+
+def _book(path):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Dec"
+    ws.append(WELL_HDR)
+    ws.append([1003, date(2026, 12, 1), "Well of #1400", None, None, "Pak 1", "يدوي", 70, 240, 170, None, None, "Google", "#1400", "call back"])
+    ws.append([1004, date(2026, 12, 1), "Well of #1339", date(2026, 12, 8), date(2026, 12, 10), "Pak 1", "متوسط", 180, 499, 319,
+               None, None, "Facebook Ads", 1339, None])
+    s = wb.create_sheet("S Dec")
+    s.append(SAC_HDR)
+    s.append([2999, date(2026, 12, 1), "Sheep of #1339", None, None, "TZ 1", "خروف", 42, 99, 57, None, None, "Lina", "#1339",
+              "صدقة", 971501234567, None, "خروف"])
+    q = wb.create_sheet("Su Dec ")  # trailing space as in Hayah's file
+    q.append(SU_HDR)
+    q.append([126, date(2026, 12, 7), "متبرع أول", None, None, 500, 69, 99, 30, None, None, "Insta Ads", "#1451", None])
+    q.append([127, date(2026, 12, 7), "متبرع ثاني حفظه الله", None, date(2026, 12, 9), 500, 69, 99, 30, None, None, "Insta Ads", "#1454", None])
+    q.append([128, date(2026, 12, 7), "متبرع ثاني", None, None, 500, 69, 99, 30, "Card", None, "Insta Ads", "#1454", None])
+    wb.create_sheet("Summary").append(["not an order sheet"])
+    wb.save(path)
+
+
+def test_reader_finds_dec_sacrifice_and_suqya_sheets(tmp_path):
+    from app.services.workbook_xlsx import month_sheets, read_workbook
+    assert month_sheets(["Dec", "S Dec", "Su Nov", "Sep ", "Summary", "S MAY", "Jan"]) == {
+        "wells": [("Dec", 12), ("Sep", 9), ("Jan", 1)], "sacrifices": [("S Dec", 12), ("S MAY", 5)], "suqya": [("Su Nov", 11)]}
+    _book(tmp_path / "b.xlsx")
+    d = read_workbook(tmp_path / "b.xlsx")
+    assert [w["well_id"] for w in d["wells"]] == [1003, 1004]
+    assert d["wells"][1]["shopify_order"] == "#1339" and d["wells"][0]["notes"] == ["call back"]
+    assert d["wells"][0]["month"] == "2026-12"
+    s = d["sacrifices"][0]
+    assert (s["sacrifice_no"], s["shopify_order"], s["customer_phone"], s["intention"]) == (2999, "#1339", "971501234567", "صدقة")
+    assert [q["suqya_no"] for q in d["suqya"]] == [126, 127, 128]
+    q = d["suqya"][2]
+    assert (q["quantity"], q["sale_price"], q["cost"], q["shopify_order"]) == (500, Decimal("99"), Decimal("69"), "#1454")
+    assert "Payment: Card" in q["notes"]
+
+
+@pytest.fixture
+def system(client, seeded, db):
+    """What the live system can look like: orders that came from Shopify got the system's own numbers."""
+    from app.models import Suqya, User
+    from app.services import finance as fin, projects as psvc, suqya as qsvc
+    admin = db.scalar(select(User).where(User.email == "admin@hayah.local"))
+    psvc.create_project(db, {"well_id": 1003, "customer_name": "Shopify #1339", "shopify_order": "#1339"}, actor=None, source="shopify")
+    psvc.create_project(db, {"well_id": 1004, "customer_name": "Shopify #1400", "shopify_order": "#1400"}, actor=None, source="shopify")
+    psvc.create_project(db, {"well_id": 1007, "customer_name": "Newer than the sheet", "shopify_order": "#1500"}, actor=None, source="shopify")
+    fin.create_sacrifice(db, {"sacrifice_no": 3001, "donor_name": "Shopify sheep", "shopify_order": "#1339"}, actor=None, source="shopify")
+    a = qsvc.create(db, {"donor_name": "متبرع", "shopify_order": "#1454"}, no=5, actor_label="Shopify")
+    qsvc.create(db, {"donor_name": "متبرع 2", "shopify_order": "#1454"}, no=6, actor_label="Shopify")
+    a.design = {"suqya_no": "5", "name": "متبرع"}
+    db.commit()
+    return {"admin": admin, "suqya_ids": [s.id for s in db.scalars(select(Suqya).order_by(Suqya.suqya_no))]}
+
+
+def test_replace_moves_shopify_orders_to_the_workbook_numbers(system, db, tmp_path):
+    from app.models import Project, Sacrifice, Suqya
+    from app.services import renumber, suqya as qsvc, workbook_replace as wr
+    from app.services.workbook_xlsx import read_workbook
+    _book(tmp_path / "b.xlsx")
+    data = read_workbook(tmp_path / "b.xlsx")
+    rep = wr.replace_all(db, data, actor=system["admin"], file="b.xlsx")
+    wr.finish(db, rep, actor=system["admin"], backup={"files": []})
+    db.commit()
+
+    wells = {p.well_id: p for p in db.scalars(select(Project).where(Project.is_sample.is_(False)))}
+    assert wells[1004].shopify_order == "#1339" and wells[1004].customer_name == "Well of #1339"   # swapped with 1003
+    assert wells[1003].shopify_order == "#1400" and wells[1003].customer_name == "Well of #1400"
+    assert wells[1004].sale_amount == Decimal("499") and wells[1004].delivery_date == date(2026, 12, 10)
+    assert wells[1005].shopify_order == "#1500"            # newer than the sheet: right after its highest number
+    assert set(wells) == {1003, 1004, 1005}
+    moves = {(m["from"], m["to"]) for m in rep["numbers"]["wells"]["moves"]}
+    assert moves == {(1003, 1004), (1004, 1003), (1007, 1005)}
+
+    sac = db.scalar(select(Sacrifice).where(Sacrifice.sacrifice_no == 2999))
+    assert sac.donor_name == "Sheep of #1339" and sac.customer_phone == "971501234567" and sac.intention == "صدقة"
+    assert renumber.next_sacrifice_no(db) == 3000
+
+    q = {s.suqya_no: s for s in db.scalars(select(Suqya))}
+    assert set(q) == {126, 127, 128}
+    assert [q[127].id, q[128].id] == system["suqya_ids"]     # the two Shopify سقيا of #1454 keep their records
+    assert q[127].design["suqya_no"] == "127"
+    assert (q[127].donor_name, q[127].dua, q[127].quantity) == ("متبرع ثاني", "حفظه الله", 500)
+    assert q[127].delivery_date == date(2026, 12, 9) and q[127].cost == Decimal("69")
+    assert q[126].shopify_order == "#1451"
+    assert qsvc.next_no(db) == 129
+    assert rep["suqya"]["added"] == [126] and sorted(rep["suqya"]["updated"]) == [127, 128]
+
+
+def test_second_replace_changes_nothing(system, db, tmp_path):
+    from app.services import workbook_replace as wr
+    from app.services.workbook_xlsx import read_workbook
+    _book(tmp_path / "b.xlsx")
+    data = read_workbook(tmp_path / "b.xlsx")
+    for i in range(2):
+        rep = wr.replace_all(db, data, actor=system["admin"], file=f"b{i}.xlsx")
+        wr.finish(db, rep, actor=system["admin"], backup={"files": []})
+        db.commit()
+    assert all(not v["moves"] for v in rep["numbers"].values())
+    assert rep["suqya"] == {"added": [], "updated": [], "deleted": [], "kept": []}

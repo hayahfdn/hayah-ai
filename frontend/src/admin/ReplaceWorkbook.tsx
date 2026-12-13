@@ -6,6 +6,9 @@ import { useI18n } from "../i18n";
 import { ErrorBox, toast } from "../ui";
 
 interface Kept { number: number; why: string[] }
+interface Move { from: number; to: number; why: string; name: string | null; order: string | null }
+type NumKind = "wells" | "sacrifices" | "suqya";
+interface Numbers { moves: Move[]; extra: { number: number; order: string }[]; sheet_top: number; next_number: number }
 interface Rep {
   applied: boolean; file: string; backup: { files: string[]; notes: string[] } | null;
   previous_imports: { id: number; file: string; at: string }[];
@@ -19,7 +22,11 @@ interface Rep {
   renumbered_check: { old: number; now: number; kind: string }[];
   import: { skipped_existing_wells: number[]; skipped_existing_sacrifices: number[] };
   problems: { where: string; problem: string; kind: string }[];
+  numbers?: Record<NumKind, Numbers>;
+  plaque_images_old_number?: Record<NumKind, number[]>;
+  suqya?: { added: number[]; updated: number[]; deleted: number[]; kept: Kept[] };
 }
+const KIND_LABEL: Record<NumKind, string> = { wells: "wells", sacrifices: "sacrifices", suqya: "rp_suqya" };
 
 const short = (xs: (number | string)[], n = 40) => xs.slice(0, n).join(", ") + (xs.length > n ? ` … (+${xs.length - n})` : "");
 
@@ -56,7 +63,7 @@ export default function ReplaceWorkbook() {
       <p className="muted">{t("rp_help")}</p>
       <ul className="muted" style={{ fontSize: 14 }}>
         <li>{t("rp_rule_update")}</li><li>{t("rp_rule_delete")}</li><li>{t("rp_rule_keep")}</li>
-        <li>{t("rp_rule_money")}</li><li>{t("rp_rule_hand")}</li><li>{t("rp_rule_backup")}</li>
+        <li>{t("rp_rule_money")}</li><li>{t("rp_rule_hand")}</li><li>{t("rp_rule_numbers")}</li><li>{t("rp_rule_backup")}</li>
       </ul>
       <input type="file" accept=".xlsx" onChange={(e) => { setFile(e.target.files?.[0] || null); setLink(""); reset(); }} />
       <p className="muted" style={{ margin: "10px 0 4px" }}>{t("imp_or_link")}</p>
@@ -83,6 +90,27 @@ export default function ReplaceWorkbook() {
             <tr><td><b>{t("rp_after")}</b></td><td className="num"><b>{rep.after.wells}</b></td><td className="num"><b>{rep.after.sacrifices}</b></td><td className="num"><b>{rep.after.transactions}</b></td></tr>
           </tbody>
         </table></div>
+
+        {rep.suqya && <p>{t("rp_suqya")}: {t("rp_suqya_line").replace("{a}", String(rep.suqya.added.length))
+          .replace("{u}", String(rep.suqya.updated.length)).replace("{d}", String(rep.suqya.deleted.length)).replace("{k}", String(rep.suqya.kept.length))}</p>}
+
+        {rep.numbers && <div>
+          <h4>{t("rp_num_title")}</h4>
+          <p className="muted">{t("rp_num_help")}</p>
+          {(Object.keys(rep.numbers) as NumKind[]).every((k) => rep.numbers![k].moves.length === 0) && <p className="muted">{t("rp_num_none")}</p>}
+          {(Object.keys(rep.numbers) as NumKind[]).map((k) => {
+            const n = rep.numbers![k];
+            return <div key={k}>
+              <p><b>{t(KIND_LABEL[k])}</b>: {n.moves.length} · {t("rp_num_next")}: <span className="mono">{n.next_number}</span></p>
+              {n.moves.length > 0 && <details><summary className="muted">{short(n.moves.map((m) => `${m.from}→${m.to}`), 12)}</summary>
+                <div className="table-wrap"><table><tbody>{n.moves.map((m) =>
+                  <tr key={m.from}><td className="mono">{m.from} → {m.to}</td><td className="mono">{m.order || ""}</td><td>{m.name || ""}</td><td className="muted">{m.why}</td></tr>)}</tbody></table></div>
+              </details>}
+              {n.extra.length > 0 && <p className="muted">{t("rp_num_extra")}: <span className="mono">{n.extra.map((x) => `${x.number} (${x.order})`).join(", ")}</span></p>}
+              {(rep.plaque_images_old_number?.[k] || []).length > 0 && <p className="muted">{t("rp_num_images")}: <span className="mono">{short(rep.plaque_images_old_number![k])}</span></p>}
+            </div>;
+          })}
+        </div>}
 
         {(rep.wells_kept.length > 0 || rep.sacrifices_kept.length > 0) && <div>
           <h4>{t("rp_kept_title")}</h4>

@@ -33,13 +33,13 @@ from app.models import (AuditLog, ConstructionStatus, Contractor, DeliveryConfir
                         Project, ProjectEvent, Sacrifice, Transaction, User, WiseTransaction)
 from app.services import delivery as dsvc, finance as fin, projects as psvc
 from app.services.audit import audit, jsonable, snapshot
-from app.services.workbook_import import SOURCE, contractor_for, import_full_workbook
+from app.services.workbook_import import SOURCE, contractor_for, import_full_workbook, sync_suqya
 
 MARK = "Imported from the workbook ("
-WELL_FIELDS = ("order_date", "customer_name", "well_type", "contractor_id", "country", "sale_amount", "cost",
+WELL_FIELDS = ("order_date", "customer_name", "well_type", "contractor_id", "country", "sale_amount", "cost", "shopify_order",
                "payment_method", "extras", "sales_source", "received_date", "payment_status")
 SAC_FIELDS = ("order_date", "donor_name", "received_date", "delivery_date", "animal_type", "cost", "sale_price",
-              "payment_method", "extras", "sales_source", "intention", "contractor_id")
+              "payment_method", "extras", "sales_source", "intention", "contractor_id", "shopify_order", "customer_phone")
 # What the system calls the tables that can hang on a well or a sacrifice (anything else shows its table name).
 LABELS = {"plaques": "plaque", "final_videos": "final video", "media_assets": "photos / files",
           "maintenance_records": "maintenance", "wa_conversations": "WhatsApp chat", "inbound_messages": "messages",
@@ -177,9 +177,24 @@ def _tx_key(t) -> tuple:
 def replace_all(db: Session, data: dict, *, actor: User, file: str) -> dict:
     """Do the whole replace in the caller's transaction. The caller commits (apply) or rolls back (preview)."""
     fin.ensure_workbook_defaults(db)
+    # 0. every well / sacrifice / سقيا moves to the number the workbook gives it (Hayah, 13 Dec 2026)
+    from app.services import workbook_align as align
+    numbering = align.plan(db, data)
+    numbers = align.summary(numbering)
+    old_images = align.apply(db, numbering, actor=actor)
+
     found = imported_rows(db)
     wells, sacs, txs = found["wells"], found["sacrifices"], found["transactions"]
     w_work, s_work = attached_work(db, wells, sacs)
+    # Orders that came from Shopify or were typed in by hand and are in the workbook take the workbook's
+    # values too: the workbook is the master list of orders. They are never deleted by a replace.
+    new_w_ids = {w["well_id"] for w in data["wells"] if w.get("well_id")}
+    new_s_ids = {x["sacrifice_no"] for x in data["sacrifices"]}
+    mine_w, mine_s = {p.id for p in wells}, {x.id for x in sacs}
+    wells = wells + [p for p in db.scalars(select(Project).where(Project.well_id.in_(new_w_ids or {-1}),
+                                                                  Project.is_sample.is_(False))) if p.id not in mine_w]
+    sacs = sacs + [x for x in db.scalars(select(Sacrifice).where(Sacrifice.sacrifice_no.in_(new_s_ids or {-1}),
+                                                                  Sacrifice.is_sample.is_(False))) if x.id not in mine_s]
     created_con: list[str] = []
     con = _contractors(db, created_con)
 
@@ -189,7 +204,8 @@ def replace_all(db: Session, data: dict, *, actor: User, file: str) -> dict:
            "before": {"wells": len(wells), "sacrifices": len(sacs), "transactions": len(txs)},
            "wells_updated": 0, "sacrifices_updated": 0, "wells_deleted": [], "sacrifices_deleted": [],
            "wells_kept": [], "sacrifices_kept": [], "transactions_deleted": 0, "transactions_kept": [],
-           "wise_relinked": 0, "hand_edits_overwritten": [], "deliveries_changed": [], "renumbered_check": []}
+           "wise_relinked": 0, "hand_edits_overwritten": [], "deliveries_changed": [], "renumbered_check": [],
+           "numbers": numbers, "plaque_images_old_number": old_images}
 
     # --- wells: update in place, or delete / keep
     drop_w, upd_w = [], []
@@ -208,6 +224,7 @@ def replace_all(db: Session, data: dict, *, actor: User, file: str) -> dict:
                "contractor_id": c.id if c else None, "country": c.country if c else None, "sale_amount": sale,
                "cost": w.get("cost"), "payment_method": w.get("payment_method"), "extras": w.get("extras"),
                "sales_source": w.get("sales_source"), "received_date": w.get("received_date"),
+               "shopify_order": w.get("shopify_order"),
                "payment_status": (PaymentStatus.paid if sale and sale > 0 else PaymentStatus.unpaid) if sale is not None else None}
         new = {k: v for k, v in new.items() if v is not None}  # an empty cell never wipes a value
         orig = _orig_snapshot(db, "project.create", p.well_id)
@@ -293,8 +310,10 @@ def replace_all(db: Session, data: dict, *, actor: User, file: str) -> dict:
 
     # --- load the rest of the new workbook like a normal import (numbers in use are skipped and reported)
     rest = {**data, "wells": [w for w in data["wells"] if w.get("well_id") not in set(upd_w)],
-            "sacrifices": [s for s in data["sacrifices"] if s["sacrifice_no"] not in set(upd_s)]}
+            "sacrifices": [s for s in data["sacrifices"] if s["sacrifice_no"] not in set(upd_s)], "suqya": []}
     imp = import_full_workbook(db, rest, actor=actor)
+    rep["suqya"] = sync_suqya(db, data.get("suqya") or [], actor=actor, update_existing=True, delete_missing=True)
+    align.set_suqya_counter(db)
     imp["contractors_created"] = sorted(set(imp["contractors_created"]) | set(created_con))
 
     # --- Wise matches: move to the identical new row, or keep the old row

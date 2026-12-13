@@ -100,23 +100,61 @@ def renumber_project(db: Session, project: Project, new_no: int, *, actor: User 
     other = db.scalar(select(Project).where(Project.well_id == new_no))
     if other is not None:
         raise HTTPException(409, f"Number {new_no} is already used by another project")
-    moves = {old: new_no}
     project.well_id = new_no
     project.updated_at = utcnow()
     db.flush()
-    _rewrite_audit(db, "project", moves)
-    db.execute(update(SheetRowState).where(SheetRowState.row_key == str(old)).values(row_key=str(new_no)))
-    plaque = db.scalar(select(Plaque).where(Plaque.project_id == project.id))
-    image = _plaque_drafts(db, plaque, "well_id", moves)
-    for s in db.scalars(select(Sacrifice).where(Sacrifice.parent_project_id == project.id)):
-        s.notes = _swap_words(s.notes, "البئر|well", moves)
-    from app.services.projects import add_event
-    add_event(db, project, "number_changed", source="dashboard", actor=actor,
-              summary=f"رقم المشروع تغيّر من {old} إلى {new_no} · Project number changed from {old} to {new_no}",
-              payload={"from": old, "to": new_no})
-    audit(db, "project.renumber", "project", new_no, actor=actor, before={"well_id": old}, after={"well_id": new_no}, ip=ip)
+    image = _after_project_moves(db, [(project, old, new_no)], actor=actor, ip=ip)
+    return {"well_id": new_no, "changed": True, "from": old, "plaque_image_old_number": bool(image)}
+
+
+def move_projects(db: Session, moves: list[tuple[Project, int]], *, actor: User | None, source: str = "dashboard",
+                  why: str | None = None) -> list[int]:
+    """Many wells at once, swaps allowed (two steps through temporary numbers). Returns the new numbers whose
+    saved plaque image still shows the old number."""
+    moves = [(p, n) for p, n in moves if p.well_id != n]
+    if not moves:
+        return []
+    new_nos = [n for _, n in moves]
+    if len(set(new_nos)) != len(new_nos) or any(not 0 < n < TMP for n in new_nos):
+        raise HTTPException(422, "Two wells cannot get the same number")
+    ids = {p.id for p, _ in moves}
+    clash = db.scalars(select(Project.well_id).where(Project.well_id.in_(new_nos), Project.id.not_in(ids))).all()
+    if clash:
+        raise HTTPException(409, "Already used by another project: " + ", ".join(map(str, clash)))
+    done = [(p, p.well_id, n) for p, n in moves]
+    for p, _, n in done:
+        p.well_id = TMP + n
     db.flush()
-    return {"well_id": new_no, "changed": True, "from": old, "plaque_image_old_number": image}
+    for p, _, n in done:
+        p.well_id = n
+        p.updated_at = utcnow()
+    db.flush()
+    return _after_project_moves(db, done, actor=actor, source=source, why=why)
+
+
+def _after_project_moves(db: Session, done: list[tuple], *, actor: User | None, ip: str | None = None,
+                         source: str = "dashboard", why: str | None = None) -> list[int]:
+    from app.services.projects import add_event
+    moves = {old: new for _, old, new in done}
+    _rewrite_audit(db, "project", moves)
+    for old, new in moves.items():
+        db.execute(update(SheetRowState).where(SheetRowState.row_key == str(old)).values(row_key=f"~{new}"))
+    db.execute(update(SheetRowState).where(SheetRowState.row_key.like("~%")).values(row_key=func.substr(SheetRowState.row_key, 2)))
+    images = []
+    for project, old, new in done:
+        plaque = db.scalar(select(Plaque).where(Plaque.project_id == project.id))
+        if _plaque_drafts(db, plaque, "well_id", moves):
+            images.append(new)
+        for s in db.scalars(select(Sacrifice).where(Sacrifice.parent_project_id == project.id)):
+            s.notes = _swap_words(s.notes, "البئر|well", moves)
+        add_event(db, project, "number_changed", source=source, actor=actor,
+                  summary=f"رقم المشروع تغيّر من {old} إلى {new} · Project number changed from {old} to {new}"
+                          + (f" ({why})" if why else ""),
+                  payload={"from": old, "to": new})
+        audit(db, "project.renumber", "project", new, actor=actor, before={"well_id": old},
+              after={"well_id": new, **({"why": why} if why else {})}, ip=ip)
+    db.flush()
+    return images
 
 
 # ---------------------------------------------------------------- sacrifices

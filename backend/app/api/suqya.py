@@ -54,6 +54,8 @@ def out(s: Suqya) -> dict:
         "sent_at": s.sent_at, "sent_by": s.sent_by, "created_by": s.created_by, "created_at": s.created_at,
         "month_text": month_text(s.order_date), "shopify_order": s.shopify_order, "sales_source": s.sales_source,
         "dedication": s.dedication,
+        "received_date": s.received_date.isoformat() if s.received_date else None,
+        "delivery_date": s.delivery_date.isoformat() if s.delivery_date else None,
     }
 
 

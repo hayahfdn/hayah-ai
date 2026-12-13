@@ -507,6 +507,9 @@ class Suqya(Base):
     customer_phone_country: Mapped[str | None] = mapped_column(String(2))
     customer_phone_status: Mapped[str | None] = mapped_column(String(16))
     sale_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))  # from the workbook; managers' finance only, never shown to staff
+    received_date: Mapped[date | None] = mapped_column(Date)
+    delivery_date: Mapped[date | None] = mapped_column(Date)
     currency: Mapped[str] = mapped_column(String(3), default="USD")
     notes: Mapped[str | None] = mapped_column(Text)
     shopify_order: Mapped[str | None] = mapped_column(String(60), index=True)

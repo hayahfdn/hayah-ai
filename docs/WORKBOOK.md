@@ -57,3 +57,19 @@ Rules:
 
 Restore a backup on the server if ever needed:
 `docker compose exec -T db pg_restore --clean --if-exists -U hayah -d hayah < hayah-…-before-replace.dump`
+
+## Orders and numbers follow the workbook (13 Dec 2026)
+
+Hayah: the system's orders (wells, sacrifices, سقيا) must match the workbook, and new orders continue
+from the workbook's numbering.
+
+- Sheets are found by name: any month name (`Dec`, `Jan` …) is wells, `S ` + month is sacrifices,
+  `Su ` + month is سقيا. The year comes from the sheet's order dates.
+- New columns read: `Shopify` (order number, all three kinds), `ملاحظات` on well sheets, `رقم الهاتف`
+  on sacrifice sheets. سقيا rows keep quantity, price, cost (managers only), received and delivery dates.
+- **Replace all imported data** first moves every well, sacrifice and سقيا to the workbook number of its
+  Shopify order (`app/services/workbook_align.py`). Records the workbook does not have yet are numbered
+  right after the sheet's highest number. Then Shopify and hand-typed orders that are in the workbook take
+  the workbook's values too (they are never deleted by a replace). The preview lists every number change.
+- Next numbers: wells and sacrifices are always highest + 1; the سقيا counter is reset to the highest
+  سقيا after a replace.

@@ -18,7 +18,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import ConstructionStatus, Contractor, PaymentStatus, User
+from app.models import ConstructionStatus, Contractor, PaymentStatus, User, utcnow
 from app.services import delivery as dsvc, projects as psvc
 from app.services.finance import ensure_workbook_defaults
 
@@ -144,6 +144,7 @@ def import_full_workbook(db: Session, data: dict, *, actor: User) -> dict:
             "well_type": w.get("well_type"), "contractor_id": c.id if c else None, "country": c.country if c else None,
             "sale_amount": sale, "cost": cost, "payment_method": w.get("payment_method"), "extras": w.get("extras"),
             "sales_source": w.get("sales_source"), "received_date": w.get("received_date"), "notes": "\n".join(notes),
+            "shopify_order": w.get("shopify_order"),
             "payment_status": PaymentStatus.paid if sale and sale > 0 else PaymentStatus.unpaid,
         }
         delivered = w.get("delivery_date")
@@ -167,11 +168,13 @@ def import_full_workbook(db: Session, data: dict, *, actor: User) -> dict:
         notes = list(s.get("notes") or []) + [f"Imported from the workbook ({s['sheet']} sheet, row {s['row']})."]
         fields = {k: s.get(k) for k in ("sacrifice_no", "order_date", "donor_name", "received_date", "delivery_date",
                                          "animal_type", "cost", "sale_price", "payment_method", "extras",
-                                         "sales_source", "intention")}
+                                         "sales_source", "intention", "shopify_order", "customer_phone")}
         fields |= {"contractor_id": c.id if c else None, "notes": "\n".join(notes)}
         fin.create_sacrifice(db, {k: v for k, v in fields.items() if v is not None}, actor=actor, source=SOURCE)
         rep["sacrifices"] += 1
         rep["created"]["sacrifices"].append(s["sacrifice_no"])
+
+    rep["suqya"] = sync_suqya(db, data.get("suqya") or [], actor=actor, update_existing=False)
 
     accounts = {a.code: a for a in db.scalars(select(FinanceAccount))}
     for t in sorted(data["transactions"], key=lambda t: (t["date"], t.get("reference") or "")):
@@ -185,3 +188,85 @@ def import_full_workbook(db: Session, data: dict, *, actor: User) -> dict:
         rep["transactions"] += 1
         rep["created"]["transactions"].append(tx.id)
     return rep
+
+
+# ---------------------------------------------------------------------------
+# سقيا rows (Su Nov, Su Dec ...), Hayah 13 Dec 2026
+# ---------------------------------------------------------------------------
+SUQYA_MARK = "Imported from the workbook ("
+SUQYA_FIELDS = ("order_date", "donor_name", "quantity", "sale_price", "cost", "received_date", "delivery_date",
+                "sales_source", "shopify_order", "customer_phone")
+
+
+def sync_suqya(db: Session, rows: list[dict], *, actor: User, update_existing: bool, delete_missing: bool = False) -> dict:
+    """Create the سقيا the system does not have yet. With update_existing, a سقيا with the same number takes the
+    workbook's values (an empty cell never wipes a value; notes typed in the system are kept). With delete_missing,
+    a سقيا that an earlier import created, that is no longer in the workbook and has no plaque or Shopify link,
+    is deleted (anything with work on it is kept and listed)."""
+    from app.models import ShopifyOrderItem, Suqya
+    from app.services import phones, prayers, suqya as qsvc
+    from app.services.audit import audit
+
+    rep = {"added": [], "updated": [], "deleted": [], "kept": []}
+    have = {s.suqya_no: s for s in db.scalars(select(Suqya))}
+    for r in rows:
+        lines = list(r.get("notes") or []) + [f"{SUQYA_MARK}{r['sheet']} sheet, row {r['row']})."]
+        vals = {k: r.get(k) for k in SUQYA_FIELDS if r.get(k) is not None}
+        s = have.get(r["suqya_no"])
+        if s is None:
+            s = qsvc.create(db, {**vals, "notes": "\n".join(lines)}, no=r["suqya_no"], actor=actor)
+            rep["added"].append(s.suqya_no)
+            continue
+        if not update_existing:
+            continue
+        before = qsvc.view(s)
+        old_lines = set((s.notes or "").splitlines())
+        hand = [ln for ln in (s.notes or "").splitlines()
+                if ln.strip() and not ln.startswith(SUQYA_MARK) and ln not in lines and not _was_workbook_line(ln, old_lines)]
+        changed = False
+        for k, v in vals.items():
+            if k == "donor_name":
+                name, phrase = prayers.split_dua(v)
+                if (name or None) != s.donor_name or (phrase and phrase != s.dua):
+                    s.donor_name = name or None
+                    if phrase:
+                        s.dua = phrase
+                    changed = True
+                continue
+            if getattr(s, k) != v:
+                setattr(s, k, v)
+                changed = True
+        notes = "\n".join(lines + hand)
+        if notes != (s.notes or ""):
+            s.notes = notes
+            changed = True
+        if "customer_phone" in vals:
+            phones.apply(s)
+        if changed:
+            s.updated_at = utcnow()
+            db.flush()
+            audit(db, "suqya.update", "suqya", s.suqya_no, actor=actor, actor_label="workbook replace",
+                  before=before, after=qsvc.view(s))
+            rep["updated"].append(s.suqya_no)
+    if delete_missing:
+        nos = {r["suqya_no"] for r in rows}
+        linked = set(db.scalars(select(ShopifyOrderItem.suqya_id).where(ShopifyOrderItem.suqya_id.is_not(None))))
+        for no, s in sorted(have.items()):
+            if no in nos or SUQYA_MARK not in (s.notes or ""):
+                continue
+            why = [w for w, on in (("plaque", s.design or s.plaque_saved_at), ("sent to the customer", s.sent_at),
+                                   ("Shopify order", s.id in linked)) if on]
+            if why:
+                rep["kept"].append({"number": no, "why": why})
+                continue
+            audit(db, "suqya.delete", "suqya", no, actor=actor, actor_label="workbook replace", before=qsvc.view(s))
+            db.delete(s)
+            rep["deleted"].append(no)
+        db.flush()
+    return rep
+
+
+def _was_workbook_line(line: str, old: set[str]) -> bool:
+    """Lines an earlier import wrote (payment / add-ons / its own notes) are replaced, not kept as hand notes."""
+    return line.startswith(("Payment: ", "Add-ons: ", "No order date in the ", "order date: ", "received date: ",
+                            "delivery date: "))

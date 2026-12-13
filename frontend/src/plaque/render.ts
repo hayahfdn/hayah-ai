@@ -14,7 +14,7 @@ export const GRID = 1080;
 export type DuaKind = "living_m" | "living_f" | "living_group" | "dead_m" | "dead_f" | "dead_group" | "anon_m" | "anon_f"
   | "neutral" | "dead_neutral" | "aqiqa_boy" | "aqiqa_girl";
 export type Align = "center" | "right" | "left";
-export type IconKey = "hand_pump" | "one_tank_taps" | "two_tanks_taps" | "solar";
+export type IconKey = "hand_pump" | "one_tank_taps" | "deep" | "solar";
 export type Occasion = "sadaqa" | "aqiqa_boy" | "aqiqa_girl" | "itam_sadaqa" | "itam_aqiqa";
 
 interface Common {
@@ -159,13 +159,13 @@ export const flagArabic = (code: string) => FLAGS.find((f) => f.code === code)?.
 export const WELL_ICONS: { key: IconKey; ar: string; en: string }[] = [
   { key: "hand_pump", ar: "يدوي", en: "Manual" },
   { key: "one_tank_taps", ar: "متوسط", en: "Medium" },
-  { key: "two_tanks_taps", ar: "عميق", en: "Deep" },
+  { key: "deep", ar: "عميق", en: "Deep" },  // Hayah's picture, 13 Dec 2026
   { key: "solar", ar: "شمسي", en: "Solar" },
 ];
 /** Older saved designs used pictures that were removed; they open with the nearest of the four. */
 const LEGACY_ICON: Record<string, IconKey> = {
   well: "hand_pump", pump: "hand_pump", hand_tank: "hand_pump",
-  one_tank_wall: "one_tank_taps", two_tanks_wall: "two_tanks_taps",
+  one_tank_wall: "one_tank_taps", two_tanks_wall: "deep", two_tanks_taps: "deep",
 };
 export function normIcon<T extends string>(icon: T | null | undefined): IconKey | T {
   const k = (icon || "") as string;
@@ -184,7 +184,7 @@ export function plaqueTypeLabel(t: string | null | undefined): string {
 export function iconFor(wellType: string | null | undefined): IconKey {
   const t = wellType || "";
   if (/شمسي|شمسية/.test(t)) return "solar";
-  if (/عميق|كبير|خزانين|خزانان/.test(t)) return "two_tanks_taps";
+  if (/عميق|كبير|خزانين|خزانان/.test(t)) return "deep";
   if (/ارتواز|متوسط|متوض|وضوء/.test(t)) return "one_tank_taps";
   return "hand_pump";
 }

@@ -14,7 +14,7 @@ export const GRID = 1080;
 export type DuaKind = "living_m" | "living_f" | "living_group" | "dead_m" | "dead_f" | "dead_group" | "anon_m" | "anon_f"
   | "neutral" | "dead_neutral" | "aqiqa_boy" | "aqiqa_girl";
 export type Align = "center" | "right" | "left";
-export type IconKey = "pump" | "hand_pump" | "hand_tank" | "one_tank_taps" | "two_tanks_taps" | "one_tank_wall" | "two_tanks_wall" | "solar";
+export type IconKey = "hand_pump" | "one_tank_taps" | "two_tanks_taps" | "solar";
 export type Occasion = "sadaqa" | "aqiqa_boy" | "aqiqa_girl" | "itam_sadaqa" | "itam_aqiqa";
 
 interface Common {
@@ -61,7 +61,7 @@ export interface WellDesign extends Common {
   template: "hayah_square";
   well_id: string;
   well_type: string;
-  icon: IconKey | "custom" | "none" | "well";  // "well" = older saves, same as hand_pump; "pump" = simple drawn pump
+  icon: IconKey | "custom" | "none" | "well" | "pump";  // "well"/"pump" and other removed keys = older saves, see normIcon
   icon_custom?: string;
   icon_side?: "left" | "right";
   bismillah: string;
@@ -155,16 +155,22 @@ export function flagFor(country: string | null | undefined): string {
 export const flagArabic = (code: string) => FLAGS.find((f) => f.code === code)?.ar || "";
 
 // ---------------------------------------------------------------- well icons
+// Hayah (13 Dec 2026): only four well pictures, one per well type: manual, medium, deep, solar.
 export const WELL_ICONS: { key: IconKey; ar: string; en: string }[] = [
-  { key: "hand_pump", ar: "مضخة يدوية", en: "Hand pump" },
-  { key: "hand_tank", ar: "مضخة يدوية مع خزان", en: "Hand pump with tank" },
-  { key: "one_tank_taps", ar: "خزان واحد و4 صنابير", en: "One tank, 4 taps" },
-  { key: "two_tanks_taps", ar: "خزانان و4 صنابير", en: "Two tanks, 4 taps" },
-  { key: "one_tank_wall", ar: "خزان واحد مع جدار صنابير", en: "One tank with tap wall" },
-  { key: "two_tanks_wall", ar: "خزانان مع جدار صنابير", en: "Two tanks with tap wall" },
-  // Hayah (21 Nov 2026): the solar well picture is the 7th choice next to the six, drawn in the same place.
-  { key: "solar", ar: "بئر بالطاقة الشمسية", en: "Solar well" },
+  { key: "hand_pump", ar: "يدوي", en: "Manual" },
+  { key: "one_tank_taps", ar: "متوسط", en: "Medium" },
+  { key: "two_tanks_taps", ar: "عميق", en: "Deep" },
+  { key: "solar", ar: "شمسي", en: "Solar" },
 ];
+/** Older saved designs used pictures that were removed; they open with the nearest of the four. */
+const LEGACY_ICON: Record<string, IconKey> = {
+  well: "hand_pump", pump: "hand_pump", hand_tank: "hand_pump",
+  one_tank_wall: "one_tank_taps", two_tanks_wall: "two_tanks_taps",
+};
+export function normIcon<T extends string>(icon: T | null | undefined): IconKey | T {
+  const k = (icon || "") as string;
+  return (LEGACY_ICON[k] || k) as IconKey | T;
+}
 export const WELL_TYPES = ["بئر سطحي يدوي", "بئر سطحي مع خزان", "بئر ارتوازي متوسط", "بئر ارتوازي كبير", "بئر ارتوازي متوضأ", "بئر ارتوازي عميق", "بئر ارتوازي بالطاقة الشمسية"];
 
 /** The order stores one of four short types; the plaque prints the full wording (still editable). */
@@ -178,9 +184,8 @@ export function plaqueTypeLabel(t: string | null | undefined): string {
 export function iconFor(wellType: string | null | undefined): IconKey {
   const t = wellType || "";
   if (/شمسي|شمسية/.test(t)) return "solar";
-  if (/متوض|وضوء/.test(t)) return /كبير|خزانين|خزانان/.test(t) ? "two_tanks_wall" : "one_tank_wall";
-  if (/ارتواز|عميق|شمسي|متوسط|كبير/.test(t)) return /كبير|خزانين|خزانان/.test(t) ? "two_tanks_taps" : "one_tank_taps";
-  if (/خزان/.test(t)) return "hand_tank";
+  if (/عميق|كبير|خزانين|خزانان/.test(t)) return "two_tanks_taps";
+  if (/ارتواز|متوسط|متوض|وضوء/.test(t)) return "one_tank_taps";
   return "hand_pump";
 }
 
@@ -494,8 +499,8 @@ export async function loadAssets(d: Design): Promise<Assets> {
   const extra = (d.flags_extra || []).filter((c) => c && c !== d.flag && c !== "custom").slice(0, MAX_EXTRA_FLAGS);
   let iconSrc: string | undefined;
   if (d.template === "hayah_square") {
-    const ic = d.icon === "well" ? "hand_pump" : d.icon;
-    iconSrc = ic === "custom" ? d.icon_custom : ic === "none" || ic === "pump" ? undefined : `/wells/${ic}.png`;
+    const ic = normIcon(d.icon);
+    iconSrc = ic === "custom" ? d.icon_custom : ic === "none" ? undefined : `/wells/${ic}.png`;
   }
   const imgSrc = d.image?.ref ? await imageSrc(d.image.ref) : null;
   const [logo, flag, icon, image, ...more] = await Promise.all([
@@ -712,12 +717,10 @@ function drawWell(ctx: Ctx, d: WellDesign, a: Assets) {
 
   // Well icon (left or right) and the short prayer beside it
   const right = d.icon_side === "right";
-  const simple = d.icon === "pump";
   if (a.icon) drawContain(ctx, a.icon, right ? G - 22 - 300 : 22, 478, 300, 190, right ? "end" : "start");
-  else if (simple) drawSimplePump(ctx, right ? G - 22 - 95 : 22 + 95, 568, 1.55, INK);
   ctx.fillStyle = INK;
   const sdLines = typedLines(d.short_dua);
-  const sdX = G / 2 + (a.icon || simple ? (right ? -40 : 30) : 0);
+  const sdX = G / 2 + (a.icon ? (right ? -40 : 30) : 0);
   if (sdLines.length > 1) {  // typed on several lines: smaller, stacked around the same centre
     let sz = 66;
     for (; sz > 24; sz -= 2) { font(ctx, 900, sz, "Cairo"); if (sdLines.every((l) => ctx.measureText(l).width <= 520) && sdLines.length * sz * 1.2 <= 150) break; }

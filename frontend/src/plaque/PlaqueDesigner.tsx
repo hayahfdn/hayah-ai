@@ -8,11 +8,11 @@ import { countryLabel } from "../nav";
 import { PlaqueViewer } from "./PlaqueBadge";
 import {
   ANIMALS, applyOccasion, ARAB_FLAG_END, defaultDesign, defaultSacrificeDesign, Design, drawPlaque, DuaKind, duaText,
-  exportPdf, exportPng, fileToSmallDataUrl, flagArabic, FLAGS, GRIDS, IconKey, loadAssets, MAIN_FLAG_COUNT, Occasion,
+  exportPdf, exportPng, fileToSmallDataUrl, flagArabic, FLAGS, GRIDS, IconKey, loadAssets, normIcon, MAIN_FLAG_COUNT, Occasion,
   OCCASIONS, SACRIFICE_DUA_KINDS, SacrificeDesign, sizeLabel, SIZES, SizeKey, WELL_DUA_KINDS, WELL_ICONS, WELL_TYPES, WellDesign,
   DUAS, Align, textStyle, Assets, imageBox, imageLibrary, LibraryImage, allFlags, MAX_EXTRA_FLAGS,
 } from "./render";
-import DesignerTabs, { PumpGlyph } from "./DesignerTabs";
+import DesignerTabs from "./DesignerTabs";
 import { FONTS } from "./fonts";
 import * as I from "../icons";
 import { MissingList, PlaqueActions, PlaqueRow, PlaqueStatusBadge, PlaqueWhatsApp } from "./flow";
@@ -445,7 +445,7 @@ function WellFields({ d, set, input, flagSelect, duaSelect, upload }: FieldProps
 
 function WellIcons({ d, set, upload, L }: { d: WellDesign; set: (k: string, v: any) => void; upload: FieldProps["upload"]; L: FieldProps["L"] }) {
   const { t } = useI18n();
-  const icon = d.icon === "well" ? "hand_pump" : d.icon;
+  const icon = normIcon(d.icon);
   return (
     <div>
       <div className="ic-head">
@@ -456,8 +456,6 @@ function WellIcons({ d, set, upload, L }: { d: WellDesign; set: (k: string, v: a
         <UploadBtn label={t("pl_icon_upload")} onFile={(f) => upload(f, "icon")} />
       </div>
       <div className="icon-picks compact">
-        <button type="button" className={icon === "pump" ? "on" : ""} onClick={() => set("icon", "pump")} title={t("pl_icon_simple")}>
-          <PumpGlyph /><span>{t("pl_icon_simple")}</span></button>
         {WELL_ICONS.map((w) => (
           <button type="button" key={w.key} className={icon === w.key ? "on" : ""} onClick={() => set("icon", w.key as IconKey)} title={L(w)}>
             <img src={`/wells/${w.key}.png`} alt="" /><span>{L(w)}</span>

@@ -33,12 +33,17 @@ Code: `frontend/src/plaque/render.ts` (drawing and export), `frontend/src/plaque
   donor name (or `dedication`), animal, type (from the intention), month, flag and Arabic country name (contractor's country).
   `GET /api/plaques/sacrifices/<No>` returns only plaque fields (never cost or price), so Employees can use it.
   Saved PNGs go to Drive `Plaques/Sacrifices/<No>/`; the design is kept in the audit log (`plaque.saved`).
-- **Well icons**: six HAYAH well types (hand pump, hand pump with tank, one or two tanks with 4 taps, one or two tanks
-  with a tap wall) in `frontend/public/wells/`, background removed. Icon can sit left or right.
+- **Well icons** (Hayah, 13 Dec 2026): four only, one per well type: يدوي `hand_pump`, متوسط `one_tank_taps`,
+  عميق `two_tanks_taps`, شمسي `solar`, in `frontend/public/wells/`. Older saved plaques and certificates that used a
+  removed picture (`hand_tank`, `one_tank_wall`, `two_tanks_wall`, simple drawn `pump`, `well`) open with the nearest
+  of the four (`normIcon`). Icon can sit left or right; an uploaded picture or no icon are still possible.
 - **Flags**: Pakistan, Bangladesh, Nepal, India, Tanzania first, then all 22 Arab League countries, then others.
 
 ## «شهادة وقفية» (endowment certificate)
 Every well has a certificate card on its project page and an editor at `/certificate/<well>`.
+- Two ways in the designer tab: «تعبئة من رقم المشروع» (default, filled from the order, every line still editable and
+  saved per well) or «كتابة الشهادة يدوياً» at `/plaque/certificate/free`: not tied to an order, every line typed by
+  hand, the draft stays on the device (localStorage), download or save to photos (no WhatsApp send, no customer).
 - Filled from the order: donor names (the plaque's name, else the dedication, else the customer), cleaned to the names only, one per line: titles (السيد، الحاج، المرحوم…), kinship words (والدي، أمي، أخي…) and prayers (رحمه الله…) are removed (`clean_names`). Project type
   ("حفر بئر مياه", solar adds "بالطاقة الشمسية"), opening month/year (delivery date, then completion date, else this
   month with a warning), well number, country (in Arabic). Every line is editable; Save keeps the design as a

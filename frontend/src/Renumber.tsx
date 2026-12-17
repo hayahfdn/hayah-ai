@@ -6,8 +6,36 @@ import { api } from "./api";
 import { useI18n } from "./i18n";
 import { ErrorBox, Field, Modal, toast, useApi } from "./ui";
 import { wellTypeLabel } from "./wellTypes";
+import { NUMBER_EDITORS, useAuth } from "./App";
+import * as I from "./icons";
 
-export function ChangeNumber({ kind, current, onClose, onDone }: { kind: "project" | "sacrifice"; current: number;
+export type NumberKind = "project" | "sacrifice" | "suqya";
+
+/** Sends a number change to the server. Wells and sacrifices have their own endpoint; a suqya order is renamed by its PATCH. */
+export async function changeNumber(kind: NumberKind, current: number, next: number): Promise<any> {
+  if (kind === "suqya") return api<any>(`/api/suqya/${current}`, { method: "PATCH", body: { suqya_no: next } });
+  const path = kind === "project" ? `/api/projects/${current}/number` : `/api/sacrifices/${current}/number`;
+  return api<any>(path, { method: "PATCH", body: { new_number: next } });
+}
+
+/** The small pencil beside a number: opens the change-number window. Shown only to people who may change numbers. */
+export function NumberEditButton({ kind, current, onDone, size = 14 }: { kind: NumberKind; current: number;
+  onDone: (newNo: number, result: any) => void; size?: number }) {
+  const { t } = useI18n();
+  const { can } = useAuth();
+  const [open, setOpen] = useState(false);
+  if (!can(...NUMBER_EDITORS)) return null;
+  return <>
+    <button type="button" className="num-edit" title={t("num_edit_tip")} aria-label={`${t("num_edit_tip")} ${current}`}
+      onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(true); }} onDoubleClick={(e) => e.stopPropagation()}>
+      <I.Pencil size={size} aria-hidden="true" /></button>
+    {open && createPortal(<div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+      <ChangeNumber kind={kind} current={current} onClose={() => setOpen(false)}
+        onDone={(n, r) => { setOpen(false); onDone(n, r); }} /></div>, document.body)}
+  </>;
+}
+
+export function ChangeNumber({ kind, current, onClose, onDone }: { kind: NumberKind; current: number;
   onClose: () => void; onDone: (newNo: number, result: any) => void }) {
   const { t } = useI18n();
   const [v, setV] = useState("");
@@ -17,15 +45,14 @@ export function ChangeNumber({ kind, current, onClose, onDone }: { kind: "projec
     e.preventDefault();
     setBusy(true);
     try {
-      const path = kind === "project" ? `/api/projects/${current}/number` : `/api/sacrifices/${current}/number`;
-      const r = await api<any>(path, { method: "PATCH", body: { new_number: Number(v) } });
-      const image = kind === "project" ? r.plaque_image_old_number : (r.plaque_image_old_number || []).length > 0;
+      const r = await changeNumber(kind, current, Number(v));
+      const image = kind === "project" ? r.plaque_image_old_number : kind === "sacrifice" && (r.plaque_image_old_number || []).length > 0;
       toast(image ? `${t("num_changed")} · ${t("num_plaque_old")}` : t("num_changed"));
       onDone(Number(v), r);
     } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
   };
   return <Modal title={`${t("num_change")} · ${current}`} onClose={onClose}><form onSubmit={save}>
-    <p className="muted">{t(kind === "project" ? "num_help_project" : "num_help_sacrifice")}</p>
+    <p className="muted">{t(kind === "project" ? "num_help_project" : kind === "suqya" ? "num_help_suqya" : "num_help_sacrifice")}</p>
     <div className="form-grid">
       <Field label={t("num_current")}><input value={current} disabled className="mono" /></Field>
       <Field label={t("num_new")}><input inputMode="numeric" className="mono" autoFocus value={v} onChange={(e) => setV(e.target.value.replace(/\D/g, ""))} /></Field>

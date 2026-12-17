@@ -2,7 +2,8 @@
 // Everything else is one tap away (Edit opens the full form; "Table" shows the Excel-style grid).
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, Contractor, Project } from "../api";
+import { api, Contractor, dataChanged, Project } from "../api";
+import { NumberEditButton } from "../Renumber";
 import { useAuth } from "../App";
 import { useI18n } from "../i18n";
 import { Modal, Status, toast } from "../ui";
@@ -55,7 +56,7 @@ export default function WellCards({ rows, quick, colorById, contractors, showSal
             <article key={p.id} className="well-card" style={color ? { background: color } : undefined}
               onClick={() => go(`/projects/${p.well_id}`)}>
               <header>
-                <span className="well-no">{p.well_id}</span><OpenIcon no={p.well_id} /><ShopifyNo order={p.shopify_order} />
+                <span className="well-no">{p.well_id}</span><span onClick={(e) => e.stopPropagation()}><NumberEditButton kind="project" current={p.well_id} onDone={() => dataChanged()} /></span><OpenIcon no={p.well_id} /><ShopifyNo order={p.shopify_order} />
                 {p.well_type && <span className="chip">{wellTypeLabel(p.well_type)}</span>}
                 {splitAddons(p.extras).map((a) => <span key={a} className="chip addon">＋ {a}</span>)}
                 <span className="grow" />

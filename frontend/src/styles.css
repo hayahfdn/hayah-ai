@@ -887,7 +887,6 @@ a.mini:hover { text-decoration: none; border-color: color-mix(in srgb, var(--bra
 .top-search { min-width: 0; flex: 1 1 160px; }
 html[data-zoom="125"] .top-date, html[data-zoom="150"] .top-date, html[data-zoom="110"] .top-date { display: none; }
 html[data-zoom="125"] .top-new span, html[data-zoom="150"] .top-new span { display: none; }
-html[data-zoom="150"] .top-user { display: none; }
 @media (max-width: 1280px) { html[data-zoom="150"] .top-quick .top-ico { width: 34px; } }
 
 /* ---- Plaque designer, compact (Hayah, 21 Nov 2026): the order in one row of chips, tools side by side ---- */
@@ -1163,3 +1162,36 @@ button.shop-no:hover, button.shop-no:focus-visible { background: #1f7a3d; color:
 .well-card header .shop-no, .well-card header button.shop-no { font-size: 14px; padding: 4px 10px; }
 .no-cell .shop-no { margin-inline-start: 0; }
 
+
+/* Pencil beside a project / sacrifice / suqya number (Hayah, 17 Dec 2026: numbers editable everywhere).
+   Faint until the row is pointed at, so the tables stay calm. */
+.num-edit { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; flex: none;
+  border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; opacity: .45; }
+.num-edit:hover, .num-edit:focus-visible { background: var(--brand-soft); color: var(--brand); opacity: 1; outline: none; }
+.ag-row-hover .num-edit, tr:hover .num-edit, .well-card .num-edit, .proj-head .num-edit { opacity: 1; }
+.proj-head .num-edit { width: 32px; height: 32px; vertical-align: middle; }
+@media (hover: none) { .num-edit { opacity: 1; width: 32px; height: 32px; } }
+
+/* avatar menu in the top bar: name, role and the zoom control */
+.top-user { position: relative; }
+.top-user > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.top-user > summary::-webkit-details-marker { display: none; }
+.top-zoom-badge { font-size: 11px; font-weight: 700; color: var(--brand); }
+.top-user-menu { position: absolute; inset-inline-end: 0; top: calc(100% + 8px); z-index: 50; min-width: 250px; display: flex; flex-direction: column;
+  gap: 6px; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 30px rgba(20, 16, 60, .14); }
+.top-user-menu .zoom-ctl { align-self: flex-start; }
+.dash-activity > summary { cursor: pointer; list-style: none; }
+.dash-activity > summary::-webkit-details-marker { display: none; }
+.dash-activity > summary h2::after { content: " ▾"; color: var(--muted); font-size: .8em; }
+.dash-activity[open] > summary h2::after { content: " ▴"; }
+.dash-activity:not([open]) > summary { margin-bottom: 0; }
+.proj-history > summary { cursor: pointer; list-style: none; }
+.proj-history > summary::-webkit-details-marker { display: none; }
+.proj-history > summary h2::after { content: " ▾"; color: var(--muted); font-size: .8em; }
+.proj-history[open] > summary h2::after { content: " ▴"; }
+/* zoom in the side menu: phone only (the computer has it under the avatar) */
+.side-zoom { display: none; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; color: rgba(255,255,255,.75); font-size: 13px; }
+.side-zoom .zoom-ctl.compact select { background: transparent; color: #fff; border-color: rgba(255,255,255,.3); }
+.side-zoom .zoom-ctl.compact select option { color: #111; }
+.side-zoom .zoom-ctl.compact button { color: #fff; background: transparent; border-color: rgba(255,255,255,.3); }
+@media (max-width: 860px) { .side-zoom { display: flex; } }

@@ -46,6 +46,8 @@ export const useAuth = () => useContext(Auth);
 export const MANAGERS = ["super_admin", "operations_manager"];
 // Can add and edit wells (with selling price). Costs and finance stay with MANAGERS.
 export const EDITORS = [...MANAGERS, "staff"];
+// Can give a well, sacrifice or suqya order another number (Hayah, 17 Dec 2026). Same list on the server (NUMBER_EDITORS).
+export const NUMBER_EDITORS = EDITORS;
 
 function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const { t, lang, setLang } = useI18n();
@@ -92,7 +94,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     <NavProvider>
       <div className="mobile-bar">
         <span className="brand-mini"><img src="/hayah-logo.png" alt="" /><b>{t("app_name")}</b></span>
-        <ZoomControl zoom={zoom} compact />
+        {/* zoom moved into the menu (Hayah, 17 Dec 2026: a calmer top bar) */}
         <button className="sm" onClick={() => setOpen(!open)} aria-label={t("nav_menu")} aria-expanded={open}>☰</button>
       </div>
       <div className="shell">
@@ -105,6 +107,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           </div>
           <SideNav counts={counts} />
           <div className="side-foot">
+            <div className="side-zoom"><span>{t("zoom")}</span><ZoomControl zoom={zoom} compact /></div>
             <button className="side-act" onClick={() => setLang(lang === "ar" ? "en" : "ar")}><I.Languages size={16} /> {t("language")}</button>
             <button className="side-act" onClick={() => setPw(true)}><I.KeyRound size={16} /> {t("pw_title")}</button>
             <button className="side-act" onClick={logout}><I.LogOut size={16} /> {t("logout")}</button>

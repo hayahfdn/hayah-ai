@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.deps import MANAGERS, PROJECT_CREATORS, require_roles
+from app.deps import MANAGERS, NUMBER_EDITORS, PROJECT_CREATORS, require_roles
 from app.models import Suqya, User, utcnow
 from app.services import phones, prayers
 from app.services import suqya as svc
@@ -156,6 +156,8 @@ def update(no: int, body: SuqyaIn, db: Session = Depends(get_db), user: User = E
     s = _get(db, no)
     before = _audit_view(s)
     if body.suqya_no and body.suqya_no != no:
+        if user.role not in NUMBER_EDITORS:
+            raise HTTPException(403, "Not allowed to change the number")
         svc.renumber(db, s, body.suqya_no)
     _apply(s, body, body.model_fields_set - {"suqya_no"})
     s.updated_at = utcnow()

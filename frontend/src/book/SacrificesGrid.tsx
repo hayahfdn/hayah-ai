@@ -5,12 +5,12 @@ import type { CellValueChangedEvent, ColDef } from "ag-grid-community";
 import { api, Contractor, dataChanged, forSacrifices, Sacrifice } from "../api";
 import { useI18n } from "../i18n";
 import { ErrorBox, Field, Modal, toast, useApi } from "../ui";
-import { dateCol, HayahGrid, moneyCol, n, newestFirst, sum, useDataReload, useMoney } from "./grid";
+import { dateCol, FullViewButton, HayahGrid, moneyCol, n, newestFirst, sum, useDataReload, useFullView, useMoney } from "./grid";
 import { Link, useNavigate } from "react-router-dom";
 import { useIsMobile } from "../nav";
 import { AddonPicker, splitAddons } from "../AddonPicker";
-import { ChangeNumber, OrderChip } from "../Renumber";
-import { MANAGERS, useAuth } from "../App";
+import { ChangeNumber, NumberEditButton, OrderChip } from "../Renumber";
+import { MANAGERS, NUMBER_EDITORS, useAuth } from "../App";
 import { WaPhoneIcon } from "../WaPhone";
 import { PhoneField } from "../PhoneField";
 
@@ -36,14 +36,17 @@ export default function SacrificesGrid({ month, contractorId, height, title }: {
   const [view, setView] = useState<"cards" | "table">("cards");
   const [editing, setEditing] = useState<Sacrifice | null>(null);
   const cards = mobile && view === "cards";
+  const [full, toggleFull] = useFullView("sacrifices");
 
   const cols = useMemo<ColDef<Sacrifice>[]>(() => {
     const col = (field: keyof Sacrifice, extra: Partial<ColDef<Sacrifice>> = {}): ColDef<Sacrifice> => ({
       field, headerName: t(field as string), editable: (p) => !p.node.isRowPinned() && (manager || !STAFF_LOCKED.has(field as string)),
       ...(manager || !STAFF_LOCKED.has(field as string) ? {} : { cellClass: "locked" }), ...extra });
+    // short view (default): everyday columns only; «كل التفاصيل» shows the rest
+    const more = (d: ColDef<Sacrifice>): ColDef<Sacrifice> => ({ ...d, hide: !full });
     return [
-      col("sacrifice_no", { editable: false, pinned: lang === "ar" ? "right" : "left", width: 95, sort: "desc", sortIndex: 1, cellClass: "well-no",
-        cellRenderer: (p: any) => (p.node.isRowPinned() || !p.data ? p.valueFormatted : <span className="no-cell">{p.value}<OpenIcon kind="sacrifice" no={p.value} /></span>),
+      col("sacrifice_no", { editable: false, pinned: lang === "ar" ? "right" : "left", width: 125, sort: "desc", sortIndex: 1, cellClass: "well-no",
+        cellRenderer: (p: any) => (p.node.isRowPinned() || !p.data ? p.valueFormatted : <span className="no-cell">{p.value}<NumberEditButton kind="sacrifice" current={p.value} onDone={() => dataChanged()} /><OpenIcon kind="sacrifice" no={p.value} /></span>),
         filter: "agNumberColumnFilter", valueFormatter: (p) => (p.node?.isRowPinned() ? t("total_row") : String(p.value ?? "")) }),
       { colId: "plaque", headerName: t("plaque"), pinned: lang === "ar" ? "right" : "left", width: 96, editable: false, sortable: false, filter: false,
         cellRenderer: (p: any) => (p.node.isRowPinned() || !p.data ? null
@@ -52,7 +55,7 @@ export default function SacrificesGrid({ month, contractorId, height, title }: {
         // WhatsApp icon beside the name opens the customer's chat in the app (Hayah, 4 Dec 2026); double-click still edits
         cellRenderer: (p: any) => (p.node.isRowPinned() || !p.data ? p.value ?? null
           : <span className="phone-wa">{p.value || "—"}{p.data.customer_phone && <WaPhoneIcon e164={p.data.customer_phone_e164} status={p.data.customer_phone_status} />}</span>) }),
-      col("customer_phone", { width: 150, cellClass: "mono", cellRenderer: (p: any) => (p.value ? <bdi dir="ltr">{p.data?.customer_phone_e164 || p.value}</bdi> : null) }), col("delivery_date", dateCol),
+      more(col("customer_phone", { width: 150, cellClass: "mono", cellRenderer: (p: any) => (p.value ? <bdi dir="ltr">{p.data?.customer_phone_e164 || p.value}</bdi> : null) })), col("delivery_date", dateCol),
       col("contractor_id", { headerName: t("contractor"), width: 105, cellEditor: "agSelectCellEditor",
         cellEditorParams: { values: [null, ...(contractors.data || []).filter(forSacrifices).map((c) => c.id)] },
         valueFormatter: (p) => (p.node?.isRowPinned() ? "" : p.value ? codeById[p.value] || String(p.value) : "—"),
@@ -62,16 +65,16 @@ export default function SacrificesGrid({ month, contractorId, height, title }: {
       ...(manager ? [{ colId: "profit", headerName: t("profit"), editable: false, width: 100, cellClass: "num locked",
         valueGetter: (p: any) => (p.data?.sale_price == null && p.data?.cost == null ? null : n(p.data?.sale_price) - n(p.data?.cost)),
         valueFormatter: (p: any) => money(p.value) } as ColDef<Sacrifice>] : []),
-      col("payment_method", { width: 120 }), col("extras", { headerName: t("addons"), width: 130, tooltipValueGetter: (p) => p.value || null }),
-      { colId: "parent_well_id", headerName: t("parent_well"), editable: false, width: 110, valueGetter: (p) => p.data?.parent_well_id ?? null,
-        cellRenderer: (p: any) => (p.value ? <Link to={`/projects/${p.value}`} className="mono">{p.value}</Link> : null) }, col("sales_source", { width: 120, valueGetter: (p) => p.data?.source_group ?? p.data?.sales_source,
+      more(col("payment_method", { width: 120 })), col("extras", { headerName: t("addons"), width: 130, tooltipValueGetter: (p) => p.value || null }),
+      more({ colId: "parent_well_id", headerName: t("parent_well"), editable: false, width: 110, valueGetter: (p) => p.data?.parent_well_id ?? null,
+        cellRenderer: (p: any) => (p.value ? <Link to={`/projects/${p.value}`} className="mono">{p.value}</Link> : null) }), more(col("sales_source", { width: 120, valueGetter: (p) => p.data?.source_group ?? p.data?.sales_source,
         tooltipValueGetter: (p) => (p.data?.sales_source && p.data.sales_source !== p.data.source_group ? `${t("src_original")}: ${p.data.sales_source}` : null),
-        cellEditor: "agSelectCellEditor", cellEditorParams: { values: ["", ...(lists.data?.sales_sources || [])] } }),
+        cellEditor: "agSelectCellEditor", cellEditorParams: { values: ["", ...(lists.data?.sales_sources || [])] } })),
       col("shopify_order", { headerName: t("order_no"), width: 110, cellRenderer: (p: any) => (p.node.isRowPinned() || !p.data ? null : <OrderChip order={p.value} />) }), col("intention", { width: 130 }),
       col("dedication", { width: 200, cellEditor: "agLargeTextCellEditor", cellEditorPopup: true }),
-      col("notes", { width: 220, cellEditor: "agLargeTextCellEditor", cellEditorPopup: true }),
+      more(col("notes", { width: 220, cellEditor: "agLargeTextCellEditor", cellEditorPopup: true })),
     ];
-  }, [t, lang, contractors.data, codeById, lists.data, money, manager]);
+  }, [t, lang, contractors.data, codeById, lists.data, money, manager, full]);
 
   const totals = useMemo(() => [{ id: -1, donor_name: `${rows.length} ${t("sacrifices")}`,
     cost: manager ? String(sum(rows, (r) => r.cost)) : null, sale_price: String(sum(rows, (r) => r.sale_price)) } as Partial<Sacrifice>], [rows, t, manager]);
@@ -102,12 +105,13 @@ export default function SacrificesGrid({ month, contractorId, height, title }: {
           <button className={view === "cards" ? "on" : ""} onClick={() => setView("cards")}>{t("view_cards")}</button>
           <button className={view === "table" ? "on" : ""} onClick={() => setView("table")}>{t("view_table")}</button>
         </div>}
-        <span className="muted save-state" aria-live="polite">{saving ? t("saving") : t("all_saved")}</span>
+        <span className="muted save-state" aria-live="polite">{saving ? t("saving") : full ? t("all_saved") : ""}</span>
+        {!cards && <FullViewButton full={full} onToggle={toggleFull} />}
         <button className="primary" onClick={() => setAdding(true)}>{t("add_row")}</button>
       </div>
       <ErrorBox error={data.error} />
-      {cards ? <SacCards rows={rows} colorById={colorById} codeById={codeById} onEdit={setEditing} />
-        : <HayahGrid<Sacrifice> rows={rows} cols={cols} totals={totals} onEdit={onEdit} height={height} rowId={(r) => String(r.id)}
+      {cards ? <SacCards rows={rows} colorById={colorById} codeById={codeById} onEdit={setEditing} onRenumbered={() => data.reload()} />
+        : <HayahGrid<Sacrifice> rows={rows} cols={cols} totals={totals} onEdit={onEdit} height={height} rowId={(r) => String(r.id)} filters={full}
         rowStyle={(p) => (p.data?.contractor_id && colorById[p.data.contractor_id] ? { background: colorById[p.data.contractor_id] } : undefined)}
         rowClass={(p) => (p.data?.delivery_date ? "row-done" : "row-wait")} />}
       {editing && <SacrificeForm s={editing} contractors={contractors.data || []} animals={lists.data?.animal_types || []}
@@ -171,7 +175,8 @@ function NewSacrifice({ month, contractorId, animals, addons, onClose, onSaved }
   );
 }
 
-function SacCards({ rows, colorById, codeById, onEdit }: { rows: Sacrifice[]; colorById: Record<number, string>; codeById: Record<number, string>; onEdit: (s: Sacrifice) => void }) {
+function SacCards({ rows, colorById, codeById, onEdit, onRenumbered }: { rows: Sacrifice[]; colorById: Record<number, string>; codeById: Record<number, string>;
+  onEdit: (s: Sacrifice) => void; onRenumbered: () => void }) {
   const { t, fmtDate, num } = useI18n();
   const money = useMoney();
   const go = useNavigate();
@@ -181,7 +186,7 @@ function SacCards({ rows, colorById, codeById, onEdit }: { rows: Sacrifice[]; co
     <div className="well-cards">{list.map((s) => {
       const color = s.contractor_id ? colorById[s.contractor_id] : "";
       return <article key={s.id} className="well-card" style={color ? { background: color } : undefined} onClick={() => onEdit(s)}>
-        <header><span className="well-no">{s.sacrifice_no}</span><OpenIcon kind="sacrifice" no={s.sacrifice_no} />{s.animal_type && <span className="chip">{s.animal_type}</span>}
+        <header><span className="well-no">{s.sacrifice_no}</span><span onClick={(e) => e.stopPropagation()}><NumberEditButton kind="sacrifice" current={s.sacrifice_no} onDone={onRenumbered} /></span><OpenIcon kind="sacrifice" no={s.sacrifice_no} />{s.animal_type && <span className="chip">{s.animal_type}</span>}
           {splitAddons(s.extras).map((a) => <span key={a} className="chip addon">＋ {a}</span>)}<span className="grow" />
           {s.delivery_date ? <span className="badge ok">{t("delivered")}</span> : <span className="badge warn">{t("st_pending")}</span>}</header>
         <div className="who phone-wa">{s.donor_name || s.dedication || "—"}
@@ -227,7 +232,7 @@ function SacrificeForm({ s, contractors, animals, addons, onClose, onSaved }: { 
     onDone={(_, r) => onSaved(r.sacrifice)} />;
   return <Modal title={`${t("edit")} · ${s.sacrifice_no}`} onClose={onClose}><form onSubmit={save}>
     <div className="actions" style={{ justifyContent: "flex-start", marginTop: 0 }}>
-      {manager && <button type="button" onClick={() => setRenumbering(true)}>🔢 {t("num_change")}</button>}
+      {can(...NUMBER_EDITORS) && <button type="button" onClick={() => setRenumbering(true)}>🔢 {t("num_change")}</button>}
       {s.shopify_order && <span className="muted">{t("order_no")} <OrderChip order={s.shopify_order} /></span>}</div>
     <div className="form-grid">
       {inp("order_date", { type: "date" })}{inp("donor_name")}

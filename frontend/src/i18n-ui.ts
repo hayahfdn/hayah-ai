@@ -1,5 +1,7 @@
 // Labels for the side menu, mobile layout, contractor colours, well types and plaque approval.
 export const uiEn: Record<string, string> = {
+  view_full: "All details", view_simple: "Fewer details", view_full_help: "Show every column, the column filters and the extra tools",
+  view_simple_help: "Show only the columns used every day",
   nav_wells: "Wells", nav_sacrifices: "Sacrifices", nav_people: "Partners", nav_sec_book: "Workbook", nav_sec_contractors: "Contractors",
   nav_sec_work: "Daily work", nav_sec_admin: "Admin", nav_menu: "Menu", nav_home: "Home", nav_pick: "Choose…",
   nav_this_month: "This month", nav_prev_month: "Previous month", nav_next_month: "Next month", nav_month: "Month",
@@ -22,6 +24,8 @@ export const uiEn: Record<string, string> = {
 };
 
 export const uiAr: Record<string, string> = {
+  view_full: "كل التفاصيل", view_simple: "عرض مختصر", view_full_help: "إظهار كل الأعمدة وخانات التصفية والأدوات الإضافية",
+  view_simple_help: "إظهار الأعمدة المستخدمة يومياً فقط",
   nav_wells: "الآبار", nav_sacrifices: "الذبائح", nav_people: "المسؤولون", nav_sec_book: "دفتر الحسابات", nav_sec_contractors: "المقاولون",
   nav_sec_work: "العمل اليومي", nav_sec_admin: "الإدارة", nav_menu: "القائمة", nav_home: "الرئيسية", nav_pick: "اختر…",
   nav_this_month: "الشهر الحالي", nav_prev_month: "الشهر السابق", nav_next_month: "الشهر التالي", nav_month: "الشهر",

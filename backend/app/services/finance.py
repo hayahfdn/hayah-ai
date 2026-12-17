@@ -239,6 +239,9 @@ def contractor_ledger(db: Session, c: Contractor) -> dict:
               if not t.voided and t.category == EXTRA_WORK]
     invoiced = (sum((_d(p.cost) for p in wells), D0) + sum((_d(s.cost) for s in sac), D0)
                 + sum((t.amount for t in extras), D0))
+    if (c.code or "").startswith("SA"):  # the سقيا supplier (workbook sheet "SA 1") is owed what the سقيا orders cost
+        from app.models import Suqya
+        invoiced += sum((_d(q) for q in db.scalars(select(Suqya.cost))), D0)
     paid = sum((_d(t.amount) for t in payments if not t.voided), D0)
     rows = sorted(payments + extras, key=lambda t: (t.date, t.id))  # extra work shows on the same sheet
     return {"contractor": c, "wells": wells, "sacrifices": sac, "payments": rows,

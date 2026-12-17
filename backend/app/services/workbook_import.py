@@ -25,7 +25,8 @@ from app.services.finance import ensure_workbook_defaults
 SOURCE = "workbook_import"
 _PREFIX = {"pak": ("PAK", "Pak", "Pakistan"), "nep": ("NEP", "Nepal", "Nepal"),
            "bang": ("BANG", "Bangladesh", "Bangladesh"), "india": ("IND", "India", "India"), "ind": ("IND", "India", "India"),
-           "tiz": ("TZ", "Tanzania", "Tanzania"), "tz": ("TZ", "Tanzania", "Tanzania")}
+           "tiz": ("TZ", "Tanzania", "Tanzania"), "tz": ("TZ", "Tanzania", "Tanzania"),
+           "sa": ("SA", "Saudi water", "Saudi Arabia")}
 
 
 def contractor_for(db: Session, text: str | None, created: list[str]) -> Contractor | None:
@@ -175,6 +176,9 @@ def import_full_workbook(db: Session, data: dict, *, actor: User) -> dict:
         rep["created"]["sacrifices"].append(s["sacrifice_no"])
 
     rep["suqya"] = sync_suqya(db, data.get("suqya") or [], actor=actor, update_existing=False)
+
+    for lc in data.get("ledger_costs") or []:
+        con(lc["contractor"])  # every contractor with a ledger sheet exists, even before its first payment (SA 1, Bang 2)
 
     accounts = {a.code: a for a in db.scalars(select(FinanceAccount))}
     for t in sorted(data["transactions"], key=lambda t: (t["date"], t.get("reference") or "")):

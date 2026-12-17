@@ -116,3 +116,62 @@ def test_second_replace_changes_nothing(system, db, tmp_path):
         db.commit()
     assert all(not v["moves"] for v in rep["numbers"].values())
     assert rep["suqya"] == {"added": [], "updated": [], "deleted": [], "kept": []}
+
+
+LEDGER_HDR = ["الرقم", "التاريخ ", "رقم البئر ", "نوع البئر", "التكلفة ", "المدفوعات $ ", "الرصيد"]
+
+
+def _ledgers(path, *, old_tz_name=False):
+    _book(path)
+    wb = openpyxl.load_workbook(path)
+    for name, rows in (("Pak 1", [[1, date(2026, 12, 1), 1003, "يدوي", 70, None, 70], [2, date(2026, 12, 1), 1004, "متوسط", 180, None, 250]]),
+                       ("Bang 2", []),
+                       ("SA 1", [[1, date(2026, 12, 7), 126, "500 عبوة", 69, None, 69], [2, date(2026, 12, 7), 127, "500 عبوة", 60, None, 129],
+                                 [3, date(2026, 12, 8), None, "دفعة", None, 50, 79]]),
+                       ("Ahmed Masri" if old_tz_name else "TZ 1", [[1, date(2026, 12, 1), 2999, "خروف", 42, None, 42]]),
+                       ("Receipts Pak 1", [[1, date(2026, 12, 1), 1003, "يدوي", 999, None, 999]])):
+        ws = wb.create_sheet(name)
+        ws.append(LEDGER_HDR)
+        for r in rows:
+            ws.append(r)
+    if not old_tz_name:  # an old copy left in the file must not be read twice
+        ws = wb.create_sheet("Ahmed Masri")
+        ws.append(LEDGER_HDR)
+        ws.append([1, date(2026, 12, 1), 2999, "خروف", 42, None, 42])
+    wb.save(path)
+
+
+def test_reader_finds_new_ledger_sheets(tmp_path):
+    """Bang 2, SA 1 (the سقيا supplier) and TZ 1 (renamed from Ahmed Masri) are read (Hayah, 17 Dec 2026)."""
+    from app.services.workbook_xlsx import ledger_sheets, read_workbook
+    assert ledger_sheets(["Pak 1", "Bang 2", "SA 1", "TZ 1", "Ahmed Masri", "Receipts Pak 1", "Pak 6"]) == \
+        ["Pak 1", "Bang 2", "SA 1", "TZ 1", "Pak 6"]
+    assert ledger_sheets(["Pak 1", "Ahmed Masri"]) == ["Pak 1", "Ahmed Masri"]
+    _ledgers(tmp_path / "b.xlsx")
+    d = read_workbook(tmp_path / "b.xlsx")
+    costs = {(c["contractor"], c["kind"], c["id"]) for c in d["ledger_costs"]}
+    assert costs == {("PAK1", "well", 1003), ("PAK1", "well", 1004), ("SA1", "suqya", 126), ("SA1", "suqya", 127),
+                     ("TZ1", "sacrifice", 2999)}
+    probs = [p["problem"] for p in d["problems"]]
+    assert any("suqya 127" in p and "$69" in p and "$60" in p for p in probs)  # cost differs from the Su sheet
+    assert not any("Ahmed Masri" in p["where"] for p in d["problems"])
+    pay = [t for t in d["transactions"] if t.get("contractor") == "SA1"]
+    assert [(t["kind"], t["amount"]) for t in pay] == [("contractor_payment", Decimal("50"))]
+    _ledgers(tmp_path / "c.xlsx", old_tz_name=True)
+    d2 = read_workbook(tmp_path / "c.xlsx")
+    assert ("TZ1", "sacrifice", 2999) in {(c["contractor"], c["kind"], c["id"]) for c in d2["ledger_costs"]}
+
+
+def test_upload_creates_ledger_contractors_and_suqya_supplier_balance(system, db, tmp_path):
+    from app.models import Contractor
+    from app.services import finance as fin, workbook_replace as wr
+    from app.services.workbook_xlsx import read_workbook
+    _ledgers(tmp_path / "b.xlsx")
+    rep = wr.replace_all(db, read_workbook(tmp_path / "b.xlsx"), actor=system["admin"], file="b.xlsx")
+    wr.finish(db, rep, actor=system["admin"], backup={"files": []})
+    db.commit()
+    sa = db.scalar(select(Contractor).where(Contractor.code == "SA1"))
+    assert sa is not None and sa.country == "Saudi Arabia"
+    tot = fin.contractor_ledger(db, sa)["totals"]
+    assert (tot["invoiced"], tot["paid"], tot["owed"]) == (207.0, 50.0, 157.0)   # 3 سقيا × $69, one $50 payment
+

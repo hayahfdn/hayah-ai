@@ -14,6 +14,7 @@ import { Empty, ErrorBox, toast } from "../ui";
 import { PlaqueRow, PlaqueWhatsApp, waLink } from "../plaque/flow";
 import * as I from "../icons";
 import { PhoneWithWa } from "../WaPhone";
+import { wellTypeLabel } from "../wellTypes";
 
 type Step = { done: boolean; label: string; by: string | null; at: string | null; note: string | null };
 type Person = { id: number; name: string };
@@ -134,7 +135,7 @@ function TaskCardView({ c, no, stage, onChange }: { c: TaskCard; no: number; sta
       <div className="tk-head">
         <span className="tk-name">{c.customer_name || c.dedication || "—"}</span>
         <Link to={`/projects/${c.well_id}`} className="well-no mono">{c.well_id}</Link>
-        <span className="muted">{[c.well_type, c.country ? countryLabel(c.country, lang) : null, c.contractor_code, fmtDate(c.order_date)].filter(Boolean).join(" · ")}</span>
+        <span className="muted">{[wellTypeLabel(c.well_type), c.country ? countryLabel(c.country, lang) : null, c.contractor_code, fmtDate(c.order_date)].filter(Boolean).join(" · ")}</span>
         <span className="tk-who"><span className="tk-stage-no sm">{no}</span> {c.stage_label} · {c.owner_kind === "system" ? t("tk_system") : [c.owner?.name || t("tk_manager"), ...(c.helpers || []).map((h) => h.name)].join(lang === "ar" ? " و" : " & ")}
           {c.days !== null && <span className={c.late ? "badge bad" : "badge"}>{c.days === 0 ? t("tk_today") : `${c.days} ${t("tk_days")}`}</span>}</span>
       </div>

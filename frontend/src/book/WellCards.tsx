@@ -13,6 +13,7 @@ import { WaPhoneIcon } from "../WaPhone";
 import { sum, useMoney } from "./grid";
 import { splitAddons } from "../AddonPicker";
 import ShopifyNo from "../ShopifyNo";
+import { wellTypeLabel } from "../wellTypes";
 
 const PAGE = 60;
 
@@ -31,7 +32,7 @@ export default function WellCards({ rows, quick, colorById, contractors, showSal
     const q = quick.trim().toLowerCase();
     const sorted = rows;  // the server's order: newest created first, never moved by edits
     if (!q) return sorted;
-    return sorted.filter((r) => [r.well_id, r.customer_name, r.dedication, r.well_type, r.customer_phone, r.shopify_order,
+    return sorted.filter((r) => [r.well_id, r.customer_name, r.dedication, r.well_type, wellTypeLabel(r.well_type), r.customer_phone, r.shopify_order,
       r.contractor_id ? nameById[r.contractor_id] : ""].some((v) => String(v ?? "").toLowerCase().includes(q)));
   }, [rows, quick, nameById]);
 
@@ -55,7 +56,7 @@ export default function WellCards({ rows, quick, colorById, contractors, showSal
               onClick={() => go(`/projects/${p.well_id}`)}>
               <header>
                 <span className="well-no">{p.well_id}</span><OpenIcon no={p.well_id} /><ShopifyNo order={p.shopify_order} />
-                {p.well_type && <span className="chip">{p.well_type}</span>}
+                {p.well_type && <span className="chip">{wellTypeLabel(p.well_type)}</span>}
                 {splitAddons(p.extras).map((a) => <span key={a} className="chip addon">＋ {a}</span>)}
                 <span className="grow" />
                 <PlaqueBadge p={p} compact />

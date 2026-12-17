@@ -14,11 +14,19 @@ TYPES = ["يدوي", "متوسط", "عميق", "شمسي"]
 LEGACY = "كهربائي"  # discontinued: one old project only
 ALL = TYPES + [LEGACY]
 
+# Hayah (2026-12-17): the names shown everywhere for the four types. The database keeps the short keys above.
+LABELS = {"يدوي": "بئر بمضخة يدوي", "متوسط": "بئر كهربائي متوسط", "عميق": "بئر كهربائي كبير",
+          "شمسي": "بئر بالطاقة الشمسية", LEGACY: "بئر سطحي كهربائي"}
+
+
+def label(value: str | None) -> str:
+    return LABELS.get((value or "").strip(), value or "")
+
 # Hayah's table (2026-11-18). Checked in order; the first rule that matches wins.
 _RULES: list[tuple[str, list[str]]] = [
     (LEGACY, ["كهربائي", "كهربا", "electric"]),
     ("شمسي", ["شمسي", "شمسية", "طاقة شمسية", "solar"]),
-    ("عميق", ["متوضأ", "متوضا", "عميق", "deep", "wudu"]),
+    ("عميق", ["متوضأ", "متوضا", "عميق", "كبير", "deep", "large", "wudu"]),
     ("متوسط", ["متوسط", "medium"]),
     ("يدوي", ["يدوي", "يدوية", "سطحي", "hand", "manual"]),
 ]
@@ -38,6 +46,12 @@ def normalize(value: str | None) -> str | None:
     if not v:
         return None
     low = v.lower()
+    # The display names contain "كهربائي", so match them before the legacy electric rule.
+    for key, lab in LABELS.items():
+        if v == lab and key != LEGACY:
+            return key
+    if "كهربائي" in v and ("كبير" in v or "متوسط" in v):
+        return "عميق" if "كبير" in v else "متوسط"
     for target, words in _RULES:
         if any(w in low for w in words):
             return target

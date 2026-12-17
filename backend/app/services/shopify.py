@@ -85,7 +85,7 @@ DEFAULTS = {
                            "kind": "sacrifice", "intention": "صدقة", "animal": "خروف"}],
     "standalone_from_order": 1225,  # orders before this number keep the old behaviour (Hayah, 2026-11-19)
 }
-WELL_TYPES = [("شمسي", ["شمسي", "شمسية", "solar"]), ("عميق", ["عميق", "deep"]),
+WELL_TYPES = [("شمسي", ["شمسي", "شمسية", "solar"]), ("عميق", ["عميق", "كبير", "deep", "large"]),
               ("متوسط", ["متوسط", "medium"]), ("يدوي", ["يدوي", "يدوية", "hand"])]
 ANIMALS = {"خروف": ["خروف", "sheep", "lamb"], "ماعز": ["ماعز", "goat"], "بقرة": ["بقرة", "عجل", "cow", "calf"]}
 COUNTRY_AR = {"باكستان": "Pakistan", "نيبال": "Nepal", "بنغلاديش": "Bangladesh", "بنجلاديش": "Bangladesh",

@@ -14,6 +14,7 @@ import * as I from "../icons";
 import DeliveryTrio from "./DeliveryTrio";
 import { WaPhoneIcon } from "../WaPhone";
 import ShopifyNo from "../ShopifyNo";
+import { wellTypeLabel } from "../wellTypes";
 
 export default function ProjectDetail() {
   const { wellId } = useParams();
@@ -58,7 +59,7 @@ export default function ProjectDetail() {
             {d.is_sample && <span className="badge">{t("sample")}</span>}{d.merged_into_id && <span className="badge warn">merged</span>}</h1>
           <div className="ph-who">{d.customer_name || "—"}</div>
           <div className="ph-chips">
-            {d.well_type && <span className="pchip"><I.Droplets size={14} />{d.well_type}</span>}
+            {d.well_type && <span className="pchip"><I.Droplets size={14} />{wellTypeLabel(d.well_type)}</span>}
             {d.contractor ? <span className="pchip"><span className="swatch" style={{ background: d.contractor.color || "#ccc" }} />{d.contractor.code} · {d.contractor.name}</span>
               : <span className="pchip warn"><I.HardHat size={14} />{t("ph_no_contractor")}</span>}
             {d.order_date && <span className="pchip"><I.CalendarDays size={14} />{fmtDate(d.order_date)}</span>}

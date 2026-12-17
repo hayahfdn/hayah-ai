@@ -8,7 +8,7 @@ export const designEn: Record<string, string> = {
   tile_edit: "Edit", tile_wa: "WhatsApp", tile_download: "Download", tile_video: "Video", tile_video_edit: "Upload, replace or change the video's status",
   tile_no_video: "No final video yet", tile_ready: "Ready", tile_cert_date: "No delivery date, this month is used",
   tile_cert_no_video: "Sent alone until the video is uploaded",
-  ph_no_contractor: "No contractor yet", ph_call: "Call the customer", ph_details: "Order details", ph_not_filled: "Not filled in yet",
+  ph_no_contractor: "No contractor yet", ph_call: "Call the customer", ph_details: "Order details", ph_not_filled: "Not filled in yet", ph_history: "History, media and maintenance",
   ph_fill: "Fill in", ph_step_order: "Order", ph_progress: "Order progress",
   pl_extra_img: "Extra picture on the plaque", pl_extra_img_add: "Add a picture",
 };
@@ -22,7 +22,7 @@ export const designAr: Record<string, string> = {
   tile_edit: "تعديل", tile_wa: "واتساب", tile_download: "تحميل", tile_video: "الفيديو", tile_video_edit: "رفع الفيديو أو استبداله أو تغيير حالته",
   tile_no_video: "لا يوجد فيديو نهائي بعد", tile_ready: "جاهزة", tile_cert_date: "لا يوجد تاريخ تسليم، يُستخدم الشهر الحالي",
   tile_cert_no_video: "تُرسل وحدها حتى يُرفع الفيديو",
-  ph_no_contractor: "بدون مقاول بعد", ph_call: "اتصال بالعميل", ph_details: "تفاصيل الطلب", ph_not_filled: "لم تُعبّأ بعد",
+  ph_no_contractor: "بدون مقاول بعد", ph_call: "اتصال بالعميل", ph_details: "تفاصيل الطلب", ph_not_filled: "لم تُعبّأ بعد", ph_history: "السجل والوسائط والصيانة",
   ph_fill: "تعبئة", ph_step_order: "الطلب", ph_progress: "مراحل الطلب",
   pl_extra_img: "صورة إضافية على اللوحة", pl_extra_img_add: "إضافة صورة",
 };

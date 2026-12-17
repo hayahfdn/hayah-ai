@@ -95,7 +95,8 @@ export default function Dashboard() {
     <>
       <div className="page-head">
         <div><h1>{t("dash_hello")}{first ? ` ${first}` : ""} 👋</h1><p className="muted">{t("dash_sub")}</p></div>
-        <SyncPill s={data.sheets} onSynced={reload} />
+        {/* the Google Sheets line is for managers, and only when something is wrong (Hayah, 17 Dec 2026: less on screen) */}
+        {can(...MANAGERS) && ["error", "conflicts"].includes(data.sheets?.state) && <SyncPill s={data.sheets} onSynced={reload} />}
       </div>
       <div className="hero-kpis">
         <KpiCard icon={I.Droplets} tone="violet" value={num(tr ? last(tr.orders) : k.total_projects)} label={t("dash_orders_month")}
@@ -108,15 +109,17 @@ export default function Dashboard() {
           to={can(...EDITORS) ? links.sac(thisMonth()) : undefined} trend={tr?.sacrifices} delta={d(tr?.sacrifices)} />
       </div>
       <FlowCards />
-      <div className="mini-kpis">
-        {small.map(([key, v, C, tone, to, attn]) => {
+      {/* the small count tiles repeat the cards above: only the ones that need someone now are shown */}
+      {small.some((x) => x[5]) && <div className="mini-kpis">
+        {small.filter((x) => x[5]).map(([key, v, C, tone, to, attn]) => {
           const body = <><span className={`kpi-ico sm tone-${tone}`} aria-hidden="true"><C size={17} /></span>
             <span className="mini-lbl">{t(key)}</span><b className="mini-val">{num(v)}</b></>;
           return to ? <Link key={key} to={to} className={`mini ${attn ? "attn" : ""}`}>{body}</Link>
             : <div key={key} className={`mini ${attn ? "attn" : ""}`}>{body}</div>;
         })}
-      </div>
-      <div className="dash-grid">
+      </div>}
+      {/* charts and the activity list are for managers; employees see only the work above */}
+      {can(...MANAGERS) && <><div className="dash-grid">
         <div className="card">
           <div className="card-h"><h2>{t("by_country")}</h2><span className="muted">{t("dash_country_sub")}</span></div>
           <ul className="country-bars">{data.by_country.slice(0, 8).map((r: any, i: number) => (
@@ -128,8 +131,8 @@ export default function Dashboard() {
           <Donut rows={data.by_construction_status.map((r: any) => ({ label: st(r.status), value: r.count, color: STATUS_COLORS[r.status] || "#8a8ea8" }))} />
         </div>
       </div>
-      <div className="card" style={{ marginTop: 14 }}>
-        <div className="card-h"><h2>{t("recent_activity")}</h2></div>
+      <details className="card dash-activity" style={{ marginTop: 14 }}>
+        <summary className="card-h"><h2>{t("recent_activity")}</h2></summary>
         <ul className="activity">
           {data.recent_activity.map((e: any, i: number) => (
             <li key={i}><span className="act-dot" aria-hidden="true" />
@@ -137,7 +140,7 @@ export default function Dashboard() {
                 <div className="muted act-meta">{fmtDate(e.created_at)} · {e.actor_label} · {e.source}</div></div></li>
           ))}
         </ul>
-      </div>
+      </details></>}
     </>
   );
 }

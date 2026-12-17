@@ -10,13 +10,14 @@ import { useI18n } from "../i18n";
 import { ErrorBox, Modal, toast, useApi } from "../ui";
 import ProjectForm from "../pages/ProjectForm";
 import RecentChanges, { Change, undoChange } from "../admin/RecentChanges";
-import { dateCol, HayahGrid, moneyCol, n, sum, useDataReload, useMoney } from "./grid";
+import { dateCol, FullViewButton, HayahGrid, moneyCol, n, sum, useDataReload, useFullView, useMoney } from "./grid";
 import { useIsMobile } from "../nav";
 import PlaqueBadge from "../plaque/PlaqueBadge";
 import WellCards from "./WellCards";
 import { WaPhoneIcon } from "../WaPhone";
 import ShopifyNo from "../ShopifyNo";
 import { wellTypeLabel } from "../wellTypes";
+import { NumberEditButton } from "../Renumber";
 
 const CONSTRUCTION = ["new_order", "scheduled", "in_progress", "completed", "on_hold", "cancelled"];
 const VIDEO = ["none", "raw_received", "processing", "in_review", "completed"];
@@ -64,6 +65,7 @@ export default function WellsGrid({ month, contractorId, height, title }: { mont
   const mobile = useIsMobile();
   const [view, setView] = useState<"cards" | "table">("cards");
   const cards = mobile && view === "cards";
+  const [full, toggleFull] = useFullView("wells");
 
   const cols = useMemo<ColDef<Project>[]>(() => {
     const status = (opts: string[]) => ({ cellEditor: "agSelectCellEditor", cellEditorParams: { values: opts }, valueFormatter: (p: any) => (p.node?.isRowPinned() ? "" : st(p.value)) });
@@ -73,12 +75,14 @@ export default function WellsGrid({ month, contractorId, height, title }: { mont
     });
     const showSale = !isContractor;  // selling price: everyone on the team
     const showMoney = manager;        // cost and profit: managers only
+    // short view (default): only the everyday columns; «كل التفاصيل» shows the rest
+    const extra = (d: ColDef<Project>): ColDef<Project> => ({ ...d, hide: !full });
     const c: (ColDef<Project> | false)[] = [
       // Hayah 2026-11-21: the customer's name comes first, then the number.
       col("customer_name", { width: 180, cellClass: "strong", pinned: lang === "ar" ? "right" : "left" }),
-      col("well_id", { editable: false, pinned: lang === "ar" ? "right" : "left", width: 178, filter: "agNumberColumnFilter",
+      col("well_id", { editable: false, pinned: lang === "ar" ? "right" : "left", width: 208, filter: "agNumberColumnFilter",
         cellClass: "well-no cell-link", valueFormatter: (p) => (p.node?.isRowPinned() ? t("total_row") : String(p.value ?? "")),
-        cellRenderer: (p: any) => (p.node.isRowPinned() || !p.data ? p.valueFormatted : <span className="no-cell">{p.value}<OpenIcon no={p.value} /><ShopifyNo order={p.data.shopify_order} /></span>),
+        cellRenderer: (p: any) => (p.node.isRowPinned() || !p.data ? p.valueFormatted : <span className="no-cell">{p.value}<NumberEditButton kind="project" current={p.value} onDone={() => dataChanged()} /><OpenIcon no={p.value} /><ShopifyNo order={p.data.shopify_order} /></span>),
         cellClassRules: { "id-done": (p) => p.data?.delivery_status === "delivered", "id-wait": (p) => p.data?.delivery_status === "pending" } }),
       { colId: "plaque", headerName: t("plaque"), width: 118, editable: false, sortable: false,
         filter: false, cellClass: "plaque-cell",
@@ -99,22 +103,22 @@ export default function WellsGrid({ month, contractorId, height, title }: { mont
       showMoney && { colId: "profit", headerName: t("profit"), editable: false, width: 105, cellClass: "num locked",
         valueGetter: (p) => (p.data?.sale_amount == null && p.data?.cost == null ? null : n(p.data?.sale_amount) - n(p.data?.cost)),
         valueFormatter: (p) => money(p.value), cellClassRules: { "neg": (p) => n(p.value) < 0 } },
-      col("payment_method", { width: 125 }),
-      col("extras", { headerName: t("addons"), width: 150, tooltipValueGetter: (p) => p.value || null }), col("shopify_order", { width: 105 }), col("sales_source", { width: 120, valueGetter: (p) => p.data?.source_group ?? p.data?.sales_source,
+      extra(col("payment_method", { width: 125 })),
+      col("extras", { headerName: t("addons"), width: 150, tooltipValueGetter: (p) => p.value || null }), extra(col("shopify_order", { width: 105 })), extra(col("sales_source", { width: 120, valueGetter: (p) => p.data?.source_group ?? p.data?.sales_source,
         tooltipValueGetter: (p) => (p.data?.sales_source && p.data.sales_source !== p.data.source_group ? `${t("src_original")}: ${p.data.sales_source}` : null),
-        cellEditor: "agSelectCellEditor", cellEditorParams: { values: ["", ...(lists.data?.sales_sources || [])] } }),
+        cellEditor: "agSelectCellEditor", cellEditorParams: { values: ["", ...(lists.data?.sales_sources || [])] } })),
       col("dedication", { width: 200, cellEditor: "agLargeTextCellEditor", cellEditorPopup: true }),
       col("construction_status", { ...status(CONSTRUCTION), width: 130 }),
-      col("delivery_status", { editable: false, valueFormatter: (p) => (p.node?.isRowPinned() ? "" : st(p.value)), width: 115, cellClass: "locked" }),
+      extra(col("delivery_status", { editable: false, valueFormatter: (p) => (p.node?.isRowPinned() ? "" : st(p.value)), width: 115, cellClass: "locked" })),
       col("delivery_date", { ...dateCol, headerTooltip: t("delivered_note"), cellClassRules: { "est-date": (p: any) => !!p.data?.delivery_estimated },
         tooltipValueGetter: (p: any) => (p.data?.delivery_estimated ? t("delivery_estimated") : undefined), cellClass: manager ? undefined : "locked", editable: (p) => manager && !p.node.isRowPinned() }),
-      col("final_video_link", { width: 190 }), col("video_status", { ...status(VIDEO), width: 140 }),
-      col("maintenance_status", { editable: false, valueFormatter: (p) => (p.node?.isRowPinned() ? "" : st(p.value)), cellClass: "locked", width: 115 }),
-      col("next_maintenance_date", dateCol),
-      col("notes", { width: 240, cellEditor: "agLargeTextCellEditor", cellEditorPopup: true }),
+      extra(col("final_video_link", { width: 190 })), extra(col("video_status", { ...status(VIDEO), width: 140 })),
+      extra(col("maintenance_status", { editable: false, valueFormatter: (p) => (p.node?.isRowPinned() ? "" : st(p.value)), cellClass: "locked", width: 115 })),
+      extra(col("next_maintenance_date", dateCol)),
+      extra(col("notes", { width: 240, cellEditor: "agLargeTextCellEditor", cellEditorPopup: true })),
     ];
     return c.filter(Boolean) as ColDef<Project>[];
-  }, [t, st, lang, editable, manager, staff, isContractor, contractors.data, codeById, lists.data, money]);
+  }, [t, st, lang, editable, manager, staff, isContractor, contractors.data, codeById, lists.data, money, full]);
 
   const totals = useMemo(() => [{ id: -1, well_id: null as any, customer_name: `${rows.length} ${t("wells")}`,
     sale_amount: String(sum(rows, (r) => r.sale_amount)), cost: String(sum(rows, (r) => r.cost)) } as Partial<Project>], [rows, t]);
@@ -155,18 +159,19 @@ export default function WellsGrid({ month, contractorId, height, title }: { mont
           <button className={view === "cards" ? "on" : ""} onClick={() => setView("cards")}>{t("view_cards")}</button>
           <button className={view === "table" ? "on" : ""} onClick={() => setView("table")}>{t("view_table")}</button>
         </div>}
-        <span className="muted save-state" aria-live="polite">{saving ? t("saving") : t("all_saved")}</span>
-        {!cards && <button onClick={() => gridRef.current?.setFilterModel(null)}>{t("clear_filters")}</button>}
-        {(manager || staff) && <button title={t("resort_help")} onClick={resort}>⇅ {t("resort")}</button>}
+        <span className="muted save-state" aria-live="polite">{saving ? t("saving") : full ? t("all_saved") : ""}</span>
+        {!cards && <FullViewButton full={full} onToggle={toggleFull} />}
+        {full && !cards && <button onClick={() => gridRef.current?.setFilterModel(null)}>{t("clear_filters")}</button>}
+        {full && (manager || staff) && <button title={t("resort_help")} onClick={resort}>⇅ {t("resort")}</button>}
         {(manager || staff) && <button title={t("undo_last_help")} onClick={undoLast}>↶ {t("undo_last")}</button>}
-        {(manager || staff) && <button onClick={() => setHistory(true)}>{t("undo_title")}</button>}
-        {manager && !month && !contractorId && <button onClick={() => download("/api/projects/export.csv", "hayah-projects.csv")}>{t("export_csv")}</button>}
+        {full && (manager || staff) && <button onClick={() => setHistory(true)}>{t("undo_title")}</button>}
+        {full && manager && !month && !contractorId && <button onClick={() => download("/api/projects/export.csv", "hayah-projects.csv")}>{t("export_csv")}</button>}
         {(manager || staff) && <button className="primary" onClick={() => setCreating(true)}>+ {t("new_project")}</button>}
       </div>
       <ErrorBox error={projects.error} />
       {cards ? <WellCards rows={rows} quick={quick} colorById={colorById} codeById={codeById} contractors={contractors.data || []}
           showSale={!isContractor} canEdit={manager || staff} isContractor={isContractor} onSaved={(u) => projects.setData((d) => d && { ...d, items: d.items.map((r) => (r.id === u.id ? u : r)) })} />
-        : <HayahGrid<Project> rows={rows} cols={cols} totals={totals} onEdit={onEdit} height={height} gridRef={gridRef}
+        : <HayahGrid<Project> rows={rows} cols={cols} totals={totals} onEdit={onEdit} height={height} gridRef={gridRef} filters={full}
         rowId={(r) => String(r.id)}
         rowStyle={(p) => (p.data?.contractor_id && colorById[p.data.contractor_id] ? { background: colorById[p.data.contractor_id] } : undefined)}
         onCellDoubleClicked={(e) => { if (e.colDef.field === "well_id" && e.data && !e.node.isRowPinned()) nav(`/projects/${e.data.well_id}`); }} />}

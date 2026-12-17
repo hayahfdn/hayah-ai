@@ -14,6 +14,9 @@ MANAGERS = {Role.super_admin, Role.operations_manager}
 ADMINS = {Role.super_admin}
 FIELD_WRITERS = {Role.super_admin, Role.operations_manager, Role.staff, Role.contractor}
 PROJECT_CREATORS = {Role.super_admin, Role.operations_manager, Role.staff}
+# Who may give a well, sacrifice or suqya order another number (Hayah, 17 Dec 2026: editable everywhere,
+# by managers and employees; every change is audited and can be undone). Contractors and maintenance never.
+NUMBER_EDITORS = PROJECT_CREATORS
 # Only these roles may see or change costs, profit, ads, accounts and other money-out details.
 FINANCE_VIEWERS = MANAGERS
 MAINTENANCE_WRITERS = {Role.super_admin, Role.operations_manager, Role.maintenance}

@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.deps import FINANCE_VIEWERS, MANAGERS, PROJECT_CREATORS, client_ip, require_roles
+from app.deps import FINANCE_VIEWERS, MANAGERS, NUMBER_EDITORS, PROJECT_CREATORS, client_ip, require_roles
 from app.models import Contractor, FinanceAccount, Sacrifice, Transaction, User
 from app.schemas import (
     AccountIn, AccountOut, ContractorOut, DirectDeliveryIn, ProjectOut, NumberChange, RenumberPlan, SacrificeBulkCreate, SacrificeCreate, SacrificeOut,
@@ -235,7 +235,8 @@ def renumber_verify(body: RenumberPlan, db: Session = Depends(get_db), _: User =
 
 
 @sacrifices.patch("/{no}/number")
-def change_number(no: int, body: NumberChange, request: Request, db: Session = Depends(get_db), user: User = MGR):
+def change_number(no: int, body: NumberChange, request: Request, db: Session = Depends(get_db),
+                  user: User = Depends(require_roles(NUMBER_EDITORS))):
     s = db.scalar(select(Sacrifice).where(Sacrifice.sacrifice_no == no).with_for_update())
     if not s:
         raise HTTPException(404, f"No sacrifice number {no}")

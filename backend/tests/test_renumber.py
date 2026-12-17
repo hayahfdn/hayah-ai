@@ -43,7 +43,10 @@ def test_change_one_sacrifice_number(client, seeded):
     # history follows the number: an edit made before the change can still be undone
     assert client.patch("/api/sacrifices/5010", headers=mgr, json={"notes": "x"}).status_code == 200
     staff = login(client, "staff@hayah.local")
-    assert client.patch("/api/sacrifices/5002/number", headers=staff, json={"new_number": 5020}).status_code == 403
+    # employees may renumber too (Hayah, 17 Dec 2026); contractors may not
+    assert client.patch("/api/sacrifices/5002/number", headers=login(client, "p1@hayah.local"), json={"new_number": 5020}).status_code == 403
+    assert client.patch("/api/sacrifices/5002/number", headers=staff, json={"new_number": 5020}).status_code == 200
+    assert client.patch("/api/sacrifices/5020/number", headers=staff, json={"new_number": 5002}).status_code == 200
 
 
 def test_hayah_correction_preview_apply_undo(client, seeded, db):
@@ -132,7 +135,7 @@ def test_change_project_number_everywhere(client, seeded, db):
     client.post("/api/projects", headers=mgr, json={"well_id": 8802, "well_type": "يدوي"})
     assert client.patch("/api/projects/8801/number", headers=mgr, json={"new_number": 8802}).status_code == 409
     staff = login(client, "staff@hayah.local")
-    assert client.patch("/api/projects/8801/number", headers=staff, json={"new_number": 8899}).status_code == 403
+    assert client.patch("/api/projects/8801/number", headers=login(client, "p1@hayah.local"), json={"new_number": 8899}).status_code == 403
     r = client.patch("/api/projects/8801/number", headers=mgr, json={"new_number": 8899})
     assert r.status_code == 200 and r.json()["changed"]
     assert client.get("/api/projects/8801", headers=mgr).status_code == 404

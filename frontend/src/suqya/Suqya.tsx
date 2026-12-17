@@ -9,6 +9,7 @@ import { EDITORS, MANAGERS, useAuth } from "../App";
 import { useI18n } from "../i18n";
 import { ErrorBox, Field, toast } from "../ui";
 import { PhoneField } from "../PhoneField";
+import { NumberEditButton } from "../Renumber";
 import { WaPhoneIcon } from "../WaPhone";
 import { splitDua } from "../plaque/render";
 import DesignerTabs from "../plaque/DesignerTabs";
@@ -113,6 +114,9 @@ function ListAndNew({ standalone }: { standalone?: boolean }) {
   useEffect(() => { const h = setTimeout(load, q ? 300 : 0); return () => clearTimeout(h); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [q]);
   useEffect(() => { if (data && !data.items.length && !q) setShowNew(true); }, [data, q]);
   const live = useShopifyLive("suqya_version", load);
+  // a column that is empty in every row is left out (Hayah, 17 Dec 2026: less to read)
+  const hasCustomer = !!data?.items.some((o) => o.customer_name || o.customer_phone);
+  const hasPlaque = !!data?.items.some((o) => o.sent_at || o.plaque_saved_at);
   const create = async () => {
     setBusy(true);
     try {
@@ -144,16 +148,17 @@ function ListAndNew({ standalone }: { standalone?: boolean }) {
         <input placeholder={t("sq_search")} value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 240 }} /></div>
       {!data ? <p className="muted">{t("loading")}</p> : !data.items.length ? <p className="muted">{t("sq_empty")}</p> :
         <div className="table-wrap"><table className="table">
-          <thead><tr><th>{t("sq_no")}</th><th>{t("sq_date")}</th><th>{t("sq_name")}</th><th>{t("sq_qty")}</th><th>{t("sq_customer")}</th><th>{t("sq_price")}</th><th>{t("sq_shopify")}</th><th>{t("sq_plaque")}</th></tr></thead>
+          <thead><tr><th>{t("sq_no")}</th><th>{t("sq_date")}</th><th>{t("sq_name")}</th><th>{t("sq_qty")}</th>{hasCustomer && <th>{t("sq_customer")}</th>}<th>{t("sq_price")}</th><th>{t("sq_shopify")}</th>{hasPlaque && <th>{t("sq_plaque")}</th>}</tr></thead>
           <tbody>{data.items.map((o) => (
             <tr key={o.suqya_no} className="clickable" onClick={() => nav(`/plaque/suqya/${o.suqya_no}`)}>
-              <td className="mono"><Link to={`/plaque/suqya/${o.suqya_no}`}>{o.suqya_no}</Link></td>
+              <td className="mono"><span className="no-cell"><Link to={`/plaque/suqya/${o.suqya_no}`}>{o.suqya_no}</Link>
+                <NumberEditButton kind="suqya" current={o.suqya_no} onDone={() => load()} /></span></td>
               <td>{fmtDate(o.order_date)}</td><td>{o.donor_name || "—"}{o.dua ? <span className="muted"> · {o.dua}</span> : null}</td>
-              <td>{o.quantity}</td><td><span className="phone-wa">{o.customer_name || o.customer_phone || "—"}
-                {o.customer_phone && <WaPhoneIcon e164={o.customer_phone_e164} status={o.customer_phone_status} />}</span></td>
+              <td>{o.quantity}</td>{hasCustomer && <td><span className="phone-wa">{o.customer_name || o.customer_phone || "—"}
+                {o.customer_phone && <WaPhoneIcon e164={o.customer_phone_e164} status={o.customer_phone_status} />}</span></td>}
               <td>{o.sale_price != null ? money(o.sale_price) : "—"}</td>
               <td>{o.shopify_order ? <span className="mono">{o.shopify_order}</span> : "—"}{o.sales_source ? <div className="muted" style={{ fontSize: 12 }}>{o.sales_source}</div> : null}</td>
-              <td>{o.sent_at ? <span className="badge ok">✓ {t("sq_sent")}</span> : o.plaque_saved_at ? <span className="badge">{t("sq_saved_badge")}</span> : <span className="muted">—</span>}</td>
+              {hasPlaque && <td>{o.sent_at ? <span className="badge ok">✓ {t("sq_sent")}</span> : o.plaque_saved_at ? <span className="badge">{t("sq_saved_badge")}</span> : <span className="muted">—</span>}</td>}
             </tr>))}</tbody>
         </table></div>}
     </div>

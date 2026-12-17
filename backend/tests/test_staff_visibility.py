@@ -59,8 +59,9 @@ def test_staff_sees_sacrifices_without_cost(client, seeded):
     assert made.json()["cost"] is None
     bulk = client.post("/api/sacrifices/bulk", headers=staff, json={"donor_name": "y", "quantity": 2})
     assert bulk.status_code == 201 and all(s["cost"] is None for s in bulk.json())
-    # renumbering and the finance workbook stay managers only
-    assert client.patch(f"/api/sacrifices/{no}/number", headers=staff, json={"new_number": 999999}).status_code == 403
+    # employees may change a number (Hayah, 17 Dec 2026); the bulk renumber tool and the finance workbook stay managers only
+    assert client.patch(f"/api/sacrifices/{no}/number", headers=staff, json={"new_number": 999999}).status_code == 200
+    no = 999999
     assert client.post("/api/sacrifices/renumber/preview", headers=staff, json={}).status_code == 403
     assert client.get("/api/finance/workbook", headers=staff).status_code == 403
     assert next(s for s in client.get("/api/sacrifices", headers=mgr).json() if s["sacrifice_no"] == no)["cost"] is not None

@@ -1,5 +1,5 @@
 // Shared Excel-style grid used by every sheet in the system.
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgGridReact } from "ag-grid-react";
 import type { CellValueChangedEvent, ColDef, GridApi, RowClassParams } from "ag-grid-community";
 import "ag-grid-community/styles/ag-grid.css";
@@ -23,6 +23,25 @@ export function useDataReload(reload: () => void) {
   }, []);
 }
 
+/** «عرض مختصر / كل التفاصيل» (Hayah, 17 Dec 2026): the sheets open with only the everyday columns and no filter
+ * row; one button shows everything. The choice is remembered on this device, per sheet. */
+export function useFullView(sheet: string): [boolean, () => void] {
+  const key = `hayah.fullView.${sheet}`;
+  const [full, setFull] = useState(() => { try { return localStorage.getItem(key) === "1"; } catch { return false; } });
+  const toggle = useCallback(() => setFull((v) => {
+    try { localStorage.setItem(key, v ? "0" : "1"); } catch { /* storage blocked */ }
+    return !v;
+  }), [key]);
+  return [full, toggle];
+}
+
+/** The button that switches between the short and the full view of a sheet. */
+export function FullViewButton({ full, onToggle }: { full: boolean; onToggle: () => void }) {
+  const { t } = useI18n();
+  return <button type="button" className={full ? "on" : ""} aria-pressed={full} title={t(full ? "view_simple_help" : "view_full_help")} onClick={onToggle}>
+    {full ? `▴ ${t("view_simple")}` : `▾ ${t("view_full")}`}</button>;
+}
+
 /** The shared "$1,250" money format (see fmtMoney); empty cells stay empty in the grids. */
 export function useMoney() {
   return useMemo(() => (v: any) => (v === null || v === undefined || v === "" ? "" : fmtMoney(v)), []);
@@ -41,11 +60,12 @@ export function moneyCol<T>(field: string, header: string, editable: boolean, fm
 
 export const dateCol = { cellDataType: "dateString" as const, filter: "agDateColumnFilter", width: 135 };
 
-export function HayahGrid<T>({ rows, cols, totals, onEdit, rowClass, rowStyle, height, rowId, onCellDoubleClicked, gridRef }: {
+export function HayahGrid<T>({ rows, cols, totals, onEdit, rowClass, rowStyle, height, rowId, onCellDoubleClicked, gridRef, filters = true }: {
   rows: T[]; cols: ColDef<T>[]; totals?: Partial<T>[]; onEdit?: (e: CellValueChangedEvent<T>) => void;
   rowClass?: (p: RowClassParams<T>) => string | undefined; height?: string | number; rowId: (r: T) => string;
   rowStyle?: (p: RowClassParams<T>) => Record<string, string> | undefined;
   onCellDoubleClicked?: (e: any) => void; gridRef?: React.MutableRefObject<GridApi<T> | null>;
+  filters?: boolean;  // the row of filter boxes under the headers (the header menu still filters)
 }) {
   const { lang } = useI18n();
   return (
@@ -53,7 +73,7 @@ export function HayahGrid<T>({ rows, cols, totals, onEdit, rowClass, rowStyle, h
       <AgGridReact<T>
         rowData={rows}
         columnDefs={cols}
-        defaultColDef={{ sortable: true, filter: true, resizable: true, floatingFilter: true, minWidth: 80, width: 130 }}
+        defaultColDef={{ sortable: true, filter: true, resizable: true, floatingFilter: filters, minWidth: 80, width: 130 }}
         getRowId={(p) => rowId(p.data)}
         enableRtl={lang === "ar"}
         pinnedBottomRowData={totals as any}

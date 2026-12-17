@@ -1,5 +1,6 @@
 // The white bar at the top of every page on a computer: search, the day's waiting work as icons with
-// counts (each opens its page), new order, and the zoom control. On a phone the dark mobile bar is used.
+// counts (each opens its page), new order, and the person's avatar. The zoom control lives in the avatar's
+// small menu (Hayah, 17 Dec 2026: fewer things on screen). On a phone the dark mobile bar is used.
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { EDITORS, MANAGERS, useAuth } from "./App";
@@ -42,8 +43,15 @@ export default function Header({ zoom }: { zoom: ReturnType<typeof useZoom> }) {
             <C size={20} strokeWidth={1.9} />{n ? <b className="top-badge">{n > 99 ? "99+" : n}</b> : null}</Link>))}
         {editor && <Link to="/projects?new=1" className="btn primary top-new"><I.Plus size={18} /> <span>{t("new_project")}</span></Link>}
       </nav>
-      <ZoomControl zoom={zoom} />
-      <span className="top-user" title={`${user.full_name} · ${t("role_" + user.role)}`}><span className="avatar sm">{initials(user.full_name)}</span></span>
+      <details className="top-user">
+        <summary title={`${user.full_name} · ${t("role_" + user.role)}`} aria-label={user.full_name}><span className="avatar sm">{initials(user.full_name)}</span>
+          {zoom.level !== 100 && <span className="top-zoom-badge">{zoom.level}%</span>}</summary>
+        <div className="top-user-menu">
+          <b>{user.full_name}</b><span className="muted">{t("role_" + user.role)}</span>
+          <label className="muted">{t("zoom")}</label>
+          <ZoomControl zoom={zoom} />
+        </div>
+      </details>
     </header>
   );
 }

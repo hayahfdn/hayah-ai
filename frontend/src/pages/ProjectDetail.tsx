@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ChangeNumber } from "../Renumber";
+import { NumberEditButton } from "../Renumber";
 import PlaquePreview from "../plaque/Preview";
 import { api, Project } from "../api";
 import { EDITORS, MANAGERS, useAuth } from "../App";
@@ -27,7 +27,6 @@ export default function ProjectDetail() {
   const [search, setSearch] = useSearchParams();
   const [editing, setEditing] = useState(() => search.get("edit") === "1" && can(...EDITORS));
   const [merging, setMerging] = useState(false);
-  const [renumbering, setRenumbering] = useState(false);
   const go = useNavigate();
   if (p.error) return <ErrorBox error={p.error} />;
   if (!p.data) return <p className="muted">{t("loading")}</p>;
@@ -48,14 +47,16 @@ export default function ProjectDetail() {
     ["final_video_link", I.CirclePlay, d.final_video_link && <a href={d.final_video_link} target="_blank" rel="noreferrer">{t("open_link")}</a>],
   ];
   const filled = rows.filter(([, , v]) => v);
-  const empty = rows.filter(([k, , v]) => !v && k !== "addon_sacrifices" && k !== "final_video_link");
+  // the line the workbook import writes ("Imported from the workbook (Dec sheet, row 68).") is not shown
+  const notes = (d.notes || "").replace(/Imported from the workbook[^.\n]*\)?\.?/gi, "").trim();
   const phone = d.customer_phone_e164;
   return (
     <>
       <section className="card proj-head">
         <div className="ph-main">
           <Link to="/projects" className="crumb">‹ {t("nav_projects")}</Link>
-          <h1><span className="ph-kind"><I.Droplets size={22} /></span>{t("well_id")} <span className="mono ph-no">{d.well_id}</span><ShopifyNo order={d.shopify_order} big />
+          <h1><span className="ph-kind"><I.Droplets size={22} /></span>{t("well_id")} <span className="mono ph-no">{d.well_id}</span>
+            <NumberEditButton kind="project" current={d.well_id} size={18} onDone={(n) => go(`/projects/${n}`, { replace: true })} /><ShopifyNo order={d.shopify_order} big />
             {d.is_sample && <span className="badge">{t("sample")}</span>}{d.merged_into_id && <span className="badge warn">merged</span>}</h1>
           <div className="ph-who">{d.customer_name || "—"}</div>
           <div className="ph-chips">
@@ -72,7 +73,6 @@ export default function ProjectDetail() {
             {can(...EDITORS) && <button className="primary" onClick={() => setEditing(true)}><I.Pencil size={16} /> {t("edit")}</button>}
             {can(...EDITORS) && phone && <Link className="btn icon-btn wa-soft" to={`/inbox?phone=${encodeURIComponent(phone)}`} title={t("wa_start")} aria-label={t("wa_start")}><I.MessageCircle size={18} /></Link>}
             {phone && <a className="btn icon-btn" href={`tel:${phone}`} title={t("ph_call")} aria-label={t("ph_call")}><I.Phone size={18} /></a>}
-            {can(...MANAGERS) && <button className="icon-btn" onClick={() => setRenumbering(true)} title={t("num_change")} aria-label={t("num_change")}><I.Hash size={18} /></button>}
             {can(...MANAGERS) && <button className="icon-btn" onClick={() => setMerging(true)} title={t("request_merge")} aria-label={t("request_merge")}><I.GitMerge size={18} /></button>}
           </div>
         </div>
@@ -83,13 +83,16 @@ export default function ProjectDetail() {
           <div className="card-h"><h2>{t("ph_details")}</h2></div>
           {d.dedication && <div className="dedication"><span>{t("dedication")}</span><b>{d.dedication}</b></div>}
           <dl className="dl2">{filled.map(([k, C, v]) => <div key={k}><dt><C size={15} aria-hidden="true" />{t(k)}</dt><dd>{v}</dd></div>)}</dl>
-          {d.notes && <p className="ph-notes"><span className="muted">{t("notes")}: </span>{d.notes}</p>}
-          {empty.length > 0 && <p className="ph-empty"><I.TriangleAlert size={14} aria-hidden="true" /> {t("ph_not_filled")}: {empty.map(([k]) => t(k)).join("، ")}
-            {can(...EDITORS) && <> · <button className="link-btn" onClick={() => setEditing(true)}>{t("ph_fill")}</button></>}</p>}
+          {notes && <p className="ph-notes"><span className="muted">{t("notes")}: </span>{notes}</p>}
+          {/* only a missing phone is pointed out; the long "not filled yet" list was noise (Hayah, 17 Dec 2026) */}
+          {!d.customer_phone && can(...EDITORS) && <p className="ph-empty"><I.TriangleAlert size={14} aria-hidden="true" /> {t("ph_not_filled")}: {t("customer_phone")}
+            {" · "}<button className="link-btn" onClick={() => setEditing(true)}>{t("ph_fill")}</button></p>}
         </section>
         <DeliveryTrio p={d} />
       </div>
-      <div className="card" style={{ marginTop: 14 }}>
+      {/* the history (timeline, media, maintenance, deliveries) stays folded until someone opens it */}
+      <details className="card proj-history" style={{ marginTop: 14 }}>
+        <summary className="card-h"><h2>{t("ph_history")}</h2></summary>
         <div className="tabs">{["timeline", "media", "maintenance", "deliveries"].map((k) => (
           <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{t(k)} {h.data && k !== "timeline" ? `(${h.data[k].length})` : ""}</button>))}</div>
         {!h.data ? <p className="muted">{t("loading")}</p> : tab === "timeline" ? (
@@ -103,7 +106,7 @@ export default function ProjectDetail() {
           h.data.deliveries.length ? <div className="table-wrap"><table><thead><tr><th>{t("delivery_date")}</th><th>{t("status")}</th><th>{t("sender")}</th><th>{t("source")}</th><th>{t("decision_note")}</th></tr></thead>
             <tbody>{h.data.deliveries.map((x: any) => <tr key={x.id}><td>{fmtDate(x.delivery_date)}</td><td><Status v={x.status} /></td><td>{x.sender_name}</td><td>{x.source}</td><td className="wrap">{x.decision_note}</td></tr>)}</tbody></table></div> : <Empty />
         )}
-      </div>
+      </details>
       {editing && <Modal title={`${t("edit")} · ${d.well_id}`} onClose={() => { setEditing(false); setSearch({}, { replace: true }); }}>
         <div className="edit-plaque"><PlaquePreview p={d} />
           <div><b>{t("plaque")}</b> <PlaqueBadge p={d} /><p className="muted">{t("plaque_auto_preview")}</p>
@@ -111,8 +114,6 @@ export default function ProjectDetail() {
         <ProjectForm project={d} onCancel={() => { setEditing(false); setSearch({}, { replace: true }); }}
           onSaved={(np) => { p.setData(np); setEditing(false); setSearch({}, { replace: true }); h.reload(); toast(t("saved")); }} />
       </Modal>}
-      {renumbering && <ChangeNumber kind="project" current={d.well_id} onClose={() => setRenumbering(false)}
-        onDone={(n) => { setRenumbering(false); go(`/projects/${n}`, { replace: true }); }} />}
       {merging && <MergeModal source={d.well_id} onClose={() => setMerging(false)} />}
     </>
   );
@@ -157,8 +158,9 @@ function StatusSteps({ d }: { d: Project }) {
     <section className="card steps-card" aria-label={t("ph_progress")}>
       <div className="steps-top"><b>{t("ph_progress")}</b><span className="steps-pct">{Math.round((100 * doneN) / steps.length)}%</span>
         <div className="steps-bar"><i style={{ width: `${(100 * doneN) / steps.length}%` }} /></div>
-        <span className="steps-extra"><span className="muted">{t("payment_status")}:</span> <Status v={d.payment_status} />
-          <span className="muted">{t("maintenance_status")}:</span> <Status v={d.maintenance_status} /></span></div>
+        {/* payment is already beside the price above; maintenance only when there is some */}
+        {d.maintenance_status && d.maintenance_status !== "none" && <span className="steps-extra">
+          <span className="muted">{t("maintenance_status")}:</span> <Status v={d.maintenance_status} /></span>}</div>
       <ol className="steps">{steps.map((s) => (
         <li key={s.key} className={`step ${s.state}`}>
           <span className="step-ico" aria-hidden="true">{s.state === "done" ? <I.CircleCheck size={18} /> : <s.icon size={18} />}</span>

@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.deps import ALL_ROLES, FIELD_WRITERS, FINANCE_VIEWERS, MANAGERS, PROJECT_CREATORS, client_ip, require_roles
+from app.deps import ALL_ROLES, FIELD_WRITERS, FINANCE_VIEWERS, MANAGERS, NUMBER_EDITORS, PROJECT_CREATORS, client_ip, require_roles
 from app.models import (
     DeliveryConfirmation, MaintenanceRecord, MediaAsset, Project, ProjectEvent, Role, User,
 )
@@ -113,7 +113,7 @@ def update(well_id: int, body: ProjectUpdate, request: Request, db: Session = De
 
 @router.patch("/{well_id}/number")
 def change_number(well_id: int, body: NumberChange, request: Request, db: Session = Depends(get_db),
-                  user: User = Depends(require_roles(MANAGERS))):
+                  user: User = Depends(require_roles(NUMBER_EDITORS))):
     """Give the project another number. Everything linked to it follows (it is linked by id)."""
     from app.services.renumber import renumber_project
     p = svc.require_project(db, well_id, for_update=True)

@@ -4,6 +4,7 @@ import { useI18n } from "../i18n";
 import { ErrorBox, Field, useApi } from "../ui";
 import { PhoneField } from "../PhoneField";
 import { AddonPicker } from "../AddonPicker";
+import { wellTypeLabel } from "../wellTypes";
 
 const CONSTRUCTION = ["new_order", "scheduled", "in_progress", "completed", "on_hold", "cancelled"];
 const PAYMENT = ["unpaid", "partial", "paid", "refunded"];
@@ -61,7 +62,7 @@ export default function ProjectForm({ project, onSaved, onCancel, prefill }: { p
         <PhoneField phone={f.customer_phone ?? ""} country={f.customer_phone_country ?? ""}
           onPhone={(v) => setF({ ...f, customer_phone: v })} onCountry={(v) => setF({ ...f, customer_phone_country: v })} />
         <Field label={t("well_type")}><select value={f.well_type ?? ""} onChange={set("well_type")}><option value="">—</option>
-          {typeOpts.map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
+          {typeOpts.map((c) => <option key={c} value={c}>{wellTypeLabel(c)}</option>)}</select></Field>
         <div className="field span-all"><label>{t("addons")}</label>
           <AddonPicker value={f.extras} options={lists.data?.well_addons || ["خزان", "سيراميك", "خروف"]} sheepNote
             onChange={(v) => setF({ ...f, extras: v })} />

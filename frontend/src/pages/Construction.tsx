@@ -3,6 +3,7 @@ import { api, Project } from "../api";
 import { useAuth } from "../App";
 import { useI18n } from "../i18n";
 import { ErrorBox, toast, useApi } from "../ui";
+import { wellTypeLabel } from "../wellTypes";
 
 const COLS = ["new_order", "scheduled", "in_progress", "on_hold", "completed"];
 
@@ -32,7 +33,7 @@ export default function Construction() {
                       <Link to={`/projects/${p.well_id}`} className="mono"><b>#{p.well_id}</b></Link>
                       <span className="chip" style={{ background: p.contractor?.color || undefined }}>{p.contractor?.code || "—"}</span>
                     </div>
-                    <div style={{ fontSize: 13 }}>{p.customer_name || "—"}{p.well_type ? <span className="muted"> · {p.well_type}</span> : null}</div>
+                    <div style={{ fontSize: 13 }}>{p.customer_name || "—"}{p.well_type ? <span className="muted"> · {wellTypeLabel(p.well_type)}</span> : null}</div>
                     {canEdit && <select style={{ marginTop: 6, width: "100%" }} value={c} onChange={(e) => move(p, e.target.value)} aria-label={t("construction_status")}>
                       {[...COLS, "cancelled"].map((s) => <option key={s} value={s}>{st(s)}</option>)}</select>}
                   </div>

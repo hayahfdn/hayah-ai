@@ -16,6 +16,7 @@ import PlaqueBadge from "../plaque/PlaqueBadge";
 import WellCards from "./WellCards";
 import { WaPhoneIcon } from "../WaPhone";
 import ShopifyNo from "../ShopifyNo";
+import { wellTypeLabel } from "../wellTypes";
 
 const CONSTRUCTION = ["new_order", "scheduled", "in_progress", "completed", "on_hold", "cancelled"];
 const VIDEO = ["none", "raw_received", "processing", "in_review", "completed"];
@@ -87,7 +88,8 @@ export default function WellsGrid({ month, contractorId, height, title }: { mont
         // the WhatsApp icon beside the number opens the customer's chat (double-click still edits the number)
         cellRenderer: (p: any) => (p.node.isRowPinned() || !p.data || !p.value ? p.value ?? null
           : <span className="phone-wa">{p.value}<WaPhoneIcon e164={p.data.customer_phone_e164} status={p.data.customer_phone_status} /></span>) }),
-      col("well_type", { width: 100, ...pick(lists.data?.well_types) }),
+      col("well_type", { width: 150, ...pick(lists.data?.well_types), valueFormatter: (p) => wellTypeLabel(p.value),
+        cellEditorParams: { values: ["", ...(lists.data?.well_types || [])], formatValue: (v: string) => wellTypeLabel(v) } }),
       col("contractor_id", { headerName: t("contractor"), width: 105, cellEditor: "agSelectCellEditor",
         cellEditorParams: { values: [null, ...(contractors.data || []).filter(forWells).map((c) => c.id)] },
         valueFormatter: (p) => (p.node?.isRowPinned() ? "" : p.value ? codeById[p.value] || String(p.value) : "—"),

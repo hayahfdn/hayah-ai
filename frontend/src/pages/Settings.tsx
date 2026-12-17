@@ -12,6 +12,7 @@ import SalesSources from "../admin/SalesSources";
 import RenumberSacrifices from "../admin/RenumberSacrifices";
 import OldDelivered from "../admin/OldDelivered";
 import WiseSettings from "../admin/WiseSettings";
+import { wellTypeLabel } from "../wellTypes";
 
 export default function Settings() {
   const { t } = useI18n();
@@ -90,15 +91,15 @@ function WellTypes() {
     <h2>{t("wt_title")}</h2>
     <p className="muted" style={{ marginTop: -6 }}>{t("wt_help")}</p>
     <div className="chips" style={{ marginBottom: 10 }}>
-      {d.types.map((x) => <span key={x} className="chip strong">{x}</span>)}
+      {d.types.map((x) => <span key={x} className="chip strong">{wellTypeLabel(x)}</span>)}
       <span className="chip muted">{d.legacy} · {t("wt_legacy")}</span>
     </div>
     <h3>{t("wt_now")}</h3>
-    <div className="chips">{d.counts.map((c) => <span key={c.value ?? "-"} className="chip">{c.value ?? "—"}: <b>{num(c.count)}</b></span>)}</div>
+    <div className="chips">{d.counts.map((c) => <span key={c.value ?? "-"} className="chip">{c.value ? wellTypeLabel(c.value) : "—"}: <b>{num(c.count)}</b></span>)}</div>
     <h3 style={{ marginTop: 14 }}>{t("wt_pending")}</h3>
     {d.pending.length ? <>
       <div className="table-wrap"><table><thead><tr><th>{t("well_type")}</th><th>→</th><th>{t("count")}</th></tr></thead>
-        <tbody>{d.pending.map((p) => <tr key={p.from}><td>{p.from}</td><td><b>{p.to}</b></td><td className="num">{num(p.count)}</td></tr>)}</tbody></table></div>
+        <tbody>{d.pending.map((p) => <tr key={p.from}><td>{p.from}</td><td><b>{wellTypeLabel(p.to)}</b></td><td className="num">{num(p.count)}</td></tr>)}</tbody></table></div>
       {admin && <div className="actions"><button className="primary" onClick={() => act(t("wt_confirm"), "/api/admin/well-types/normalize")}>{t("wt_apply")}</button></div>}
     </> : <p className="muted">{t("wt_none_pending")}</p>}
     {d.unknown.length > 0 && <><h3 style={{ marginTop: 14 }}>{t("wt_unknown")}</h3>

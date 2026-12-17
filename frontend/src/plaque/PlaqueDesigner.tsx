@@ -16,6 +16,7 @@ import DesignerTabs from "./DesignerTabs";
 import { FONTS } from "./fonts";
 import * as I from "../icons";
 import { MissingList, PlaqueActions, PlaqueRow, PlaqueStatusBadge, PlaqueWhatsApp } from "./flow";
+import { wellTypeLabel } from "../wellTypes";
 
 type Kind = "well" | "sacrifice";
 interface Saved { id: string; created_at: string; actor_label: string; filename: string; design: Design; version?: number; approved?: boolean; media_id?: number | null; }
@@ -406,7 +407,7 @@ function OrderBox({ p }: { p: Project }) {
       <div className="ob-row">
         <b className="well-no">{p.well_id}</b>
         {p.customer_name && <span className="ob-chip"><I.UserRound size={14} aria-hidden="true" />{p.customer_name}</span>}
-        {p.well_type && <span className="ob-chip"><I.Droplets size={14} aria-hidden="true" />{p.well_type}</span>}
+        {p.well_type && <span className="ob-chip"><I.Droplets size={14} aria-hidden="true" />{wellTypeLabel(p.well_type)}</span>}
         {(p.contractor || country) && <span className="ob-chip"><I.MapPin size={14} aria-hidden="true" />{[p.contractor?.code, country].filter(Boolean).join(" · ")}</span>}
         <Status v={p.construction_status} />
       </div>

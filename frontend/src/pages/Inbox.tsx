@@ -7,6 +7,7 @@ import { MANAGERS, useAuth } from "../App";
 import { useI18n } from "../i18n";
 import { ErrorBox, toast } from "../ui";
 import { PlaqueStatusBadge } from "../plaque/flow";
+import { wellTypeLabel } from "../wellTypes";
 
 interface Order { kind: "well" | "sacrifice"; number: number; type: string | null; plaque_status: any; customer_name?: string | null; linked?: boolean; }
 interface Conv {
@@ -254,7 +255,7 @@ function Chat({ id, onChanged }: { id: number; onChanged: () => void }) {
         {!c.orders?.length ? <span className="muted">{t("wa_no_orders")}</span> : c.orders.map((o) => (
           <span key={o.kind + o.number} className="order-chip">
             <Link to={o.kind === "well" ? `/projects/${o.number}` : `/videos/sacrifice/${o.number}`}>{o.kind === "well" ? "💧" : "🐑"} {o.number}</Link>
-            {o.type ? ` · ${o.type}` : ""} {o.plaque_status && <PlaqueStatusBadge s={o.plaque_status} />}
+            {o.type ? ` · ${o.kind === "well" ? wellTypeLabel(o.type) : o.type}` : ""} {o.plaque_status && <PlaqueStatusBadge s={o.plaque_status} />}
             {o.linked ? <span className="badge ok">{t("wa_linked")}</span> : <button className="sm" onClick={() => act("link", { kind: o.kind, number: o.number })}>{t("wa_link")}</button>}
           </span>))}
         <form className="order-chip" onSubmit={(e) => { e.preventDefault(); if (linkNo.trim()) act("link", { kind: "well", number: Number(linkNo) }); }}>

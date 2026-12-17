@@ -5,6 +5,7 @@
 // Rule-based: no AI is involved.
 import { cssFamily, ensureFont, weightFor } from "./fonts";
 import { api } from "../api";
+import { wellTypeLabel } from "../wellTypes";
 
 export type Template = "hayah_square" | "sacrifice_portrait";
 export const GRIDS: Record<Template, [number, number]> = { hayah_square: [1080, 1080], sacrifice_portrait: [1024, 1536] };
@@ -157,10 +158,10 @@ export const flagArabic = (code: string) => FLAGS.find((f) => f.code === code)?.
 // ---------------------------------------------------------------- well icons
 // Hayah (13 Dec 2026): only four well pictures, one per well type: manual, medium, deep, solar.
 export const WELL_ICONS: { key: IconKey; ar: string; en: string }[] = [
-  { key: "hand_pump", ar: "يدوي", en: "Manual" },
-  { key: "one_tank_taps", ar: "متوسط", en: "Medium" },
-  { key: "deep", ar: "عميق", en: "Deep" },  // Hayah's picture, 13 Dec 2026
-  { key: "solar", ar: "شمسي", en: "Solar" },
+  { key: "hand_pump", ar: "بئر بمضخة يدوي", en: "Hand-pump well" },
+  { key: "one_tank_taps", ar: "بئر كهربائي متوسط", en: "Medium electric well" },
+  { key: "deep", ar: "بئر كهربائي كبير", en: "Large electric well" },  // Hayah's picture, 13 Dec 2026
+  { key: "solar", ar: "بئر بالطاقة الشمسية", en: "Solar well" },
 ];
 /** Older saved designs used pictures that were removed; they open with the nearest of the four. */
 const LEGACY_ICON: Record<string, IconKey> = {
@@ -171,13 +172,11 @@ export function normIcon<T extends string>(icon: T | null | undefined): IconKey 
   const k = (icon || "") as string;
   return (LEGACY_ICON[k] || k) as IconKey | T;
 }
-export const WELL_TYPES = ["بئر سطحي يدوي", "بئر سطحي مع خزان", "بئر ارتوازي متوسط", "بئر ارتوازي كبير", "بئر ارتوازي متوضأ", "بئر ارتوازي عميق", "بئر ارتوازي بالطاقة الشمسية"];
+export const WELL_TYPES = ["بئر بمضخة يدوي", "بئر كهربائي متوسط", "بئر كهربائي كبير", "بئر بالطاقة الشمسية"];
 
 /** The order stores one of four short types; the plaque prints the full wording (still editable). */
 export function plaqueTypeLabel(t: string | null | undefined): string {
-  const v = (t || "").trim();
-  return ({ "يدوي": "بئر سطحي يدوي", "متوسط": "بئر ارتوازي متوسط", "عميق": "بئر ارتوازي عميق",
-    "شمسي": "بئر ارتوازي بالطاقة الشمسية", "كهربائي": "بئر سطحي كهربائي" } as Record<string, string>)[v] ?? v;
+  return wellTypeLabel(t);
 }
 
 /** First guess only; staff pick the icon that matches the actual build. */

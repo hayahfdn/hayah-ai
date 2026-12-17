@@ -4,6 +4,7 @@ import { MANAGERS, useAuth } from "../App";
 import { useI18n } from "../i18n";
 import { Bars, ErrorBox, useApi } from "../ui";
 import ShopifySales from "./ShopifySales";
+import { wellTypeLabel } from "../wellTypes";
 
 export default function Reports() {
   const { t, st, num, money } = useI18n();
@@ -26,7 +27,7 @@ export default function Reports() {
         {can("super_admin", "operations_manager", "staff") && <ShopifySales start={range.start} end={range.end} />}
         <div className="card"><h2>{t("orders_by_month")}</h2><Bars rows={data.orders_by_month.map((r: any) => ({ label: r.month, value: r.orders }))} /></div>
         <div className="card"><h2>{t("deliveries_by_month")}</h2><Bars rows={data.deliveries_by_month.map((r: any) => ({ label: r.month, value: r.delivered }))} /></div>
-        <div className="card"><h2>{t("by_well_type")}</h2><Bars rows={data.by_well_type.map((r: any) => ({ label: r.well_type, value: r.count }))} /></div>
+        <div className="card"><h2>{t("by_well_type")}</h2><Bars rows={data.by_well_type.map((r: any) => ({ label: wellTypeLabel(r.well_type), value: r.count }))} /></div>
         <div className="card"><h2>{t("by_payment")}</h2>
           <table><thead><tr><th>{t("status")}</th><th>{t("count")}</th><th>{t("amount")}</th></tr></thead>
             <tbody>{data.by_payment_status.map((r: any) => <tr key={r.status}><td>{st(r.status)}</td><td className="num">{num(r.count)}</td><td className="num">{money(r.amount)}</td></tr>)}</tbody></table></div>

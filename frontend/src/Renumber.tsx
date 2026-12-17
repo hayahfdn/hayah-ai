@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { api } from "./api";
 import { useI18n } from "./i18n";
 import { ErrorBox, Field, Modal, toast, useApi } from "./ui";
+import { wellTypeLabel } from "./wellTypes";
 
 export function ChangeNumber({ kind, current, onClose, onDone }: { kind: "project" | "sacrifice"; current: number;
   onClose: () => void; onDone: (newNo: number, result: any) => void }) {
@@ -67,7 +68,7 @@ export function OrderModal({ order, onClose }: { order: string; onClose: () => v
           <td>{s.parent_well_id ? <Link className="mono" to={`/projects/${s.parent_well_id}`}>{s.parent_well_id}</Link> : "—"}</td></tr>)}</tbody></table></div>
         : <p className="muted">{t("order_none")}</p>}
       {!!d.wells.length && <><h3>{t("order_wells")} ({d.wells.length})</h3>
-        <ul>{d.wells.map((w) => <li key={w.well_id}><Link className="mono" to={`/projects/${w.well_id}`}>{w.well_id}</Link> · {w.customer_name || "—"} · {w.well_type || "—"}</li>)}</ul></>}
+        <ul>{d.wells.map((w) => <li key={w.well_id}><Link className="mono" to={`/projects/${w.well_id}`}>{w.well_id}</Link> · {w.customer_name || "—"} · {wellTypeLabel(w.well_type) || "—"}</li>)}</ul></>}
     </>}
   </Modal>;
 }

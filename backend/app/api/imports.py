@@ -79,7 +79,17 @@ async def replace_workbook(file: UploadFile | None = File(None), url: str | None
     backup = None
     if apply:
         backup = await run_in_threadpool(bk.make_backup, "before-replace")
-    report = wr.replace_all(db, data, actor=user, file=source_name)
+    try:
+        report = wr.replace_all(db, data, actor=user, file=source_name)
+    except HTTPException:
+        raise
+    except Exception as e:  # show the reason on the page instead of a bare "Internal Server Error"
+        import logging, traceback
+        db.rollback()
+        logging.getLogger("hayah.import").exception("workbook replace failed")
+        where = traceback.extract_tb(e.__traceback__)[-1]
+        raise HTTPException(500, f"The upload stopped: {type(e).__name__}: {str(e)[:400]} "
+                                 f"({where.filename.rsplit('/', 1)[-1]}:{where.lineno} {where.name}). Nothing was saved.")
     if apply:
         wr.finish(db, report, actor=user, backup=backup)
         db.commit()

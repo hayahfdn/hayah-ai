@@ -1,7 +1,7 @@
 // Upload the Excel workbook (super admin only). Every upload replaces the old data with the sheet's data:
 // the sheet is the master list and its order numbers always win (Hayah, 17 Dec 2026).
 // Preview first (saves nothing), then one confirm button; a database backup is written before anything changes.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, dataChanged, download } from "../api";
 import { useI18n } from "../i18n";
 import { ErrorBox, toast } from "../ui";
@@ -25,8 +25,11 @@ interface Rep {
   problems: { where: string; problem: string; kind: string }[];
   numbers?: Record<NumKind, Numbers>;
   plaque_images_old_number?: Record<NumKind, number[]>;
-  suqya?: { added: number[]; updated: number[]; deleted: number[]; kept: Kept[] };
+  suqya?: { added: number[]; updated: number[]; deleted: number[]; kept: Kept[]; from_shopify?: Kept[] };
+  sheet_last_order?: number | null; wells_from_shopify?: Kept[]; sacrifices_from_shopify?: Kept[];
 }
+type Last = { file: string; at: string; by: string | null; after?: { wells: number; sacrifices: number; transactions: number } | null;
+  sheet_last_order?: number | null } | null;
 const KIND_LABEL: Record<NumKind, string> = { wells: "wells", sacrifices: "sacrifices", suqya: "rp_suqya" };
 
 const short = (xs: (number | string)[], n = 40) => xs.slice(0, n).join(", ") + (xs.length > n ? ` … (+${xs.length - n})` : "");
@@ -39,6 +42,9 @@ export default function ReplaceWorkbook() {
   const [rep, setRep] = useState<Rep | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [show, setShow] = useState<string>("action");
+  const [last, setLast] = useState<Last>(null);
+  const loadLast = () => api<Last>("/api/admin/import-workbook/last").then(setLast).catch(() => {});
+  useEffect(() => { loadLast(); }, []);
 
   const run = async (apply: boolean) => {
     if (!file && !link.trim()) return;
@@ -51,7 +57,7 @@ export default function ReplaceWorkbook() {
     try {
       const r = await api<Rep>("/api/admin/import-workbook/replace", { form });
       setRep(r);
-      if (apply) { toast(t("rp_done")); dataChanged(); }
+      if (apply) { toast(t("rp_done")); dataChanged(); loadLast(); setTimeout(() => document.getElementById("rp-done")?.scrollIntoView({ behavior: "smooth" }), 50); }
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
   const reset = () => { setRep(null); };
@@ -61,6 +67,10 @@ export default function ReplaceWorkbook() {
   return (
     <div className="card">
       <h2>{t("rp_title")}</h2>
+      {last && <div className="rp-last">
+        <b>{t("rp_last")}</b>: <span className="mono">{last.file}</span> · {new Date(last.at).toLocaleString()}{last.by ? ` · ${last.by}` : ""}
+        {last.after && <> · {t("rp_last_now").replace("{w}", String(last.after.wells)).replace("{s}", String(last.after.sacrifices))}</>}
+      </div>}
       <p className="muted">{t("rp_help")}</p>
       <ul className="muted" style={{ fontSize: 14 }}>
         <li>{t("rp_rule_update")}</li><li>{t("rp_rule_delete")}</li><li>{t("rp_rule_keep")}</li>
@@ -88,6 +98,8 @@ export default function ReplaceWorkbook() {
             <tr><td>{t("rp_updated")}</td><td className="num">{rep.wells_updated}</td><td className="num">{rep.sacrifices_updated}</td><td className="num">–</td></tr>
             <tr><td>{t("rp_deleted")}</td><td className="num">{rep.wells_deleted.length}</td><td className="num">{rep.sacrifices_deleted.length}</td><td className="num">{rep.transactions_deleted}</td></tr>
             <tr><td>{t("rp_kept")}</td><td className="num">{rep.wells_kept.length}</td><td className="num">{rep.sacrifices_kept.length}</td><td className="num">{rep.transactions_kept.length}</td></tr>
+            {((rep.wells_from_shopify?.length || 0) + (rep.sacrifices_from_shopify?.length || 0)) > 0 &&
+              <tr><td>{t("rp_from_shopify").replace("{n}", String(rep.sheet_last_order ?? ""))}</td><td className="num">{rep.wells_from_shopify?.length || 0}</td><td className="num">{rep.sacrifices_from_shopify?.length || 0}</td><td className="num">–</td></tr>}
             <tr><td>{t("rp_added")}</td><td className="num">{rep.wells_added}</td><td className="num">{rep.sacrifices_added}</td><td className="num">{rep.transactions_added}</td></tr>
             <tr><td><b>{t("rp_after")}</b></td><td className="num"><b>{rep.after.wells}</b></td><td className="num"><b>{rep.after.sacrifices}</b></td><td className="num"><b>{rep.after.transactions}</b></td></tr>
           </tbody>
@@ -95,6 +107,11 @@ export default function ReplaceWorkbook() {
 
         {rep.suqya && <p>{t("rp_suqya")}: {t("rp_suqya_line").replace("{a}", String(rep.suqya.added.length))
           .replace("{u}", String(rep.suqya.updated.length)).replace("{d}", String(rep.suqya.deleted.length)).replace("{k}", String(rep.suqya.kept.length))}</p>}
+
+        {rep.sheet_last_order && <p className="muted">{t("rp_cutoff").replace(/\{n\}/g, String(rep.sheet_last_order)).replace("{m}", String(rep.sheet_last_order + 1))}</p>}
+        {((rep.wells_from_shopify?.length || 0) + (rep.sacrifices_from_shopify?.length || 0) + (rep.suqya?.from_shopify?.length || 0)) > 0 &&
+          <p className="muted">{t("rp_from_shopify_list")}: <span className="mono">{short([...(rep.wells_from_shopify || []).map((k) => k.number),
+            ...(rep.sacrifices_from_shopify || []).map((k) => `${t("rp_sac_one")} ${k.number}`), ...(rep.suqya?.from_shopify || []).map((k) => `${t("rp_suqya")} ${k.number}`)])}</span></p>}
 
         {rep.numbers && <div>
           <h4>{t("rp_num_title")}</h4>
@@ -151,6 +168,10 @@ export default function ReplaceWorkbook() {
             <button onClick={reset}>{t("cancel")}</button>
             <button className="danger" disabled={busy} onClick={() => run(true)}>{busy ? t("rp_working") : t("rp_apply")}</button>
           </div>
+        </div>}
+        {rep.applied && <div id="rp-done" className="rp-done">
+          <h3>✓ {t("rp_done_title")}</h3>
+          <p>{t("rp_done_body").replace("{w}", String(rep.after.wells)).replace("{s}", String(rep.after.sacrifices)).replace("{t}", String(rep.after.transactions))}</p>
         </div>}
         {rep.applied && rep.backup && <div>
           <p className="muted">{t("rp_backup")}:</p>

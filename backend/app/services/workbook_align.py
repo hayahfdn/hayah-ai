@@ -53,6 +53,22 @@ def _keys(db: Session, kind: str, recs: list) -> dict[int, str | None]:
     return {r.id: rn.order_key(r.shopify_order) or rn.order_key(linked.get(r.id)) for r in recs}
 
 
+def order_keys(db: Session, kind: str, recs: list) -> dict[int, str | None]:
+    """Public: {record id: Shopify order number (digits)} for wells / sacrifices / suqya."""
+    return _keys(db, kind, recs)
+
+
+def sheet_last_order(data: dict) -> int | None:
+    """The highest Shopify order number written anywhere in the sheet (wells, sacrifices, سقيا).
+
+    Hayah, 18 Dec 2026: "only take from the sheet orders till #1639, complete the rest from shopify from
+    #1640". Orders up to this number follow the sheet; Shopify orders after it are not in the sheet yet and
+    stay as they came from Shopify."""
+    nums = [int(k) for kind in ("wells", "sacrifices", "suqya") for r in data.get(kind) or []
+            if (k := rn.order_key(r.get("shopify_order")))]
+    return max(nums) if nums else None
+
+
 def plan(db: Session, data: dict) -> dict:
     """{kind: {"moves": [(record, old, new, why)], "extra": [...], "next": n}} without changing anything."""
     out = {}

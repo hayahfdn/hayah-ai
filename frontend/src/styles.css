@@ -1195,3 +1195,8 @@ button.shop-no:hover, button.shop-no:focus-visible { background: #1f7a3d; color:
 .side-zoom .zoom-ctl.compact select option { color: #111; }
 .side-zoom .zoom-ctl.compact button { color: #fff; background: transparent; border-color: rgba(255,255,255,.3); }
 @media (max-width: 860px) { .side-zoom { display: flex; } }
+
+/* sheet upload: last upload line + clear "done" box */
+.rp-last { background: var(--surface-2, #f4f2fb); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 0 0 10px; font-size: 14px; }
+.rp-done { background: #e8f7ee; border: 1px solid #36a269; color: #1d5e3a; border-radius: 12px; padding: 12px 16px; margin: 14px 0; }
+.rp-done h3 { margin: 0 0 6px; color: #1d5e3a; }

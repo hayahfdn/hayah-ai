@@ -211,6 +211,15 @@ def replace_all(db: Session, data: dict, *, actor: User, file: str) -> dict:
     wells = list(db.scalars(select(Project).where(Project.is_sample.is_(False), Project.merged_into_id.is_(None))))
     sacs = list(db.scalars(select(Sacrifice).where(Sacrifice.is_sample.is_(False))))
     w_work, s_work = attached_work(db, wells, sacs)
+    # Shopify orders newer than the sheet's last Shopify order (Hayah, 18 Dec 2026: sheet up to #1639, Shopify
+    # from #1640 on) are not in the sheet yet: they stay as they came from Shopify.
+    cutoff = align.sheet_last_order(data)
+
+    def newer(keys: dict, r) -> str | None:
+        k = keys.get(r.id)
+        return f"Shopify order #{k}, after the sheet's last order #{cutoff}" if cutoff and k and int(k) > cutoff else None
+
+    w_keys, s_keys = align.order_keys(db, "wells", wells), align.order_keys(db, "sacrifices", sacs)
     created_con: list[str] = []
     con = _contractors(db, created_con)
 
@@ -221,14 +230,17 @@ def replace_all(db: Session, data: dict, *, actor: User, file: str) -> dict:
            "wells_updated": 0, "sacrifices_updated": 0, "wells_deleted": [], "sacrifices_deleted": [],
            "wells_kept": [], "sacrifices_kept": [], "transactions_deleted": 0, "transactions_kept": [],
            "wise_relinked": 0, "hand_edits_overwritten": [], "deliveries_changed": [], "renumbered_check": [],
-           "numbers": numbers, "plaque_images_old_number": old_images}
+           "numbers": numbers, "plaque_images_old_number": old_images, "sheet_last_order": cutoff,
+           "wells_from_shopify": [], "sacrifices_from_shopify": []}
 
     # --- wells: update in place, or delete / keep
     drop_w, upd_w = [], []
     for p in sorted(wells, key=lambda p: p.well_id):
         w = new_wells.get(p.well_id)
         if w is None:
-            if p.id in w_work:
+            if why := newer(w_keys, p):
+                rep["wells_from_shopify"].append({"number": p.well_id, "why": [why]})
+            elif p.id in w_work:
                 rep["wells_kept"].append({"number": p.well_id, "why": w_work[p.id]})
             else:
                 drop_w.append(p)
@@ -273,7 +285,9 @@ def replace_all(db: Session, data: dict, *, actor: User, file: str) -> dict:
     for s in sorted(sacs, key=lambda s: s.sacrifice_no):
         n = new_sacs.get(s.sacrifice_no)
         if n is None:
-            if s.id in s_work:
+            if why := newer(s_keys, s):
+                rep["sacrifices_from_shopify"].append({"number": s.sacrifice_no, "why": [why]})
+            elif s.id in s_work:
                 rep["sacrifices_kept"].append({"number": s.sacrifice_no, "why": s_work[s.id]})
             else:
                 drop_s.append(s)
@@ -329,7 +343,7 @@ def replace_all(db: Session, data: dict, *, actor: User, file: str) -> dict:
             "sacrifices": [s for s in data["sacrifices"] if s["sacrifice_no"] not in set(upd_s)], "suqya": []}
     imp = import_full_workbook(db, rest, actor=actor)
     rep["suqya"] = sync_suqya(db, data.get("suqya") or [], actor=actor, update_existing=True, delete_missing=True,
-                              sheet_only=True)
+                              sheet_only=True, keep_after=cutoff)
     align.set_suqya_counter(db)
     imp["contractors_created"] = sorted(set(imp["contractors_created"]) | set(created_con))
 

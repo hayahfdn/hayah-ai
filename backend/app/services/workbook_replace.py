@@ -17,6 +17,13 @@ The safest way to do that without losing work done in the system since the first
     has no identical row, the old row is kept and listed.
   * New numbers are added like a normal import.
 
+Sheet only (Hayah, 18 Dec 2026: "delete all data from shopify and export the data from the new sheet
+only, except shopify order number which starts with #"): the sheet is the whole list. Every well,
+sacrifice and سقيا that is not in the sheet is deleted, also ones that came from Shopify or were typed
+in, unless real work was done on it in the system (plaque, certificate, video, tasks, chats...).
+A Shopify link or an automatic change (Shopify, the sheet sync, numbering) is not work. Orders in the
+sheet keep their Shopify order number (#1444) from the sheet's Shopify column.
+
 Before anything changes, a database backup is written (app/services/backup.py), and a full copy
 of every deleted row goes into the audit log.
 """
@@ -25,12 +32,13 @@ from __future__ import annotations
 from collections import defaultdict
 from decimal import Decimal
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from app.db import Base
 from app.models import (AuditLog, ConstructionStatus, Contractor, DeliveryConfirmation, DeliveryStatus, PaymentStatus,
-                        Project, ProjectEvent, Sacrifice, Transaction, User, WiseTransaction)
+                        Plaque, PlaqueStatus, PlaqueVersion, Project, ProjectEvent, Sacrifice, Transaction, User,
+                        WiseTransaction)
 from app.services import delivery as dsvc, finance as fin, projects as psvc
 from app.services.audit import audit, jsonable, snapshot
 from app.services.workbook_import import SOURCE, contractor_for, import_full_workbook, sync_suqya
@@ -46,6 +54,11 @@ LABELS = {"plaques": "plaque", "final_videos": "final video", "media_assets": "p
           "team_steps": "team tasks", "team_assignments": "team tasks", "shopify_order_items": "Shopify order",
           "sacrifices": "sheep add-on", "review_cases": "review", "projects": "merged well"}
 OWN_TABLES = {"project_events", "delivery_confirmations"}  # checked separately: the import writes some itself
+# Links that are not work done in the system: the Shopify item a record was made for, and a sheep add-on's
+# well. They are unlinked when the record is deleted.
+NOT_WORK = {"shopify_order_items", "sacrifices", "plaques"}  # plaques: only a real one counts (see attached_work)
+# Timeline / audit sources that are automatic, not a person working on the order.
+AUTO_SOURCES = {SOURCE, "shopify", "workbook", "sheets", "sync", "auto", "system", "history"}
 
 
 # ---------------------------------------------------------------- what came from imports
@@ -81,7 +94,7 @@ def imported_rows(db: Session) -> dict:
 # ---------------------------------------------------------------- work added in the system
 def _fk_columns(target: str):
     for t in Base.metadata.sorted_tables:
-        if t.name in OWN_TABLES:
+        if t.name in OWN_TABLES or t.name in NOT_WORK:
             continue
         for col in t.columns:
             for fk in col.foreign_keys:
@@ -103,12 +116,20 @@ def attached_work(db: Session, wells: list[Project], sacs: list[Sacrifice]) -> t
     if pids:
         # The import writes "created" and its own delivery; anything else on the timeline was done in the system.
         for pid, etype in db.execute(select(ProjectEvent.project_id, ProjectEvent.event_type).where(
-                ProjectEvent.project_id.in_(pids), ProjectEvent.source != SOURCE,
-                ProjectEvent.event_type != "delivery_confirmed")):
+                ProjectEvent.project_id.in_(pids), ProjectEvent.source.not_in(AUTO_SOURCES),
+                ProjectEvent.event_type.not_in(["delivery_confirmed", "project_created", "number_changed",
+                                                "plaque_draft_created"]))):
             w_found[pid].add({"certificate_saved": "certificate", "certificate_sent": "certificate"}.get(etype, "work in the system"))
         for pid in db.scalars(select(DeliveryConfirmation.project_id).where(
-                DeliveryConfirmation.project_id.in_(pids), DeliveryConfirmation.source != SOURCE)):
+                DeliveryConfirmation.project_id.in_(pids), DeliveryConfirmation.source.not_in(AUTO_SOURCES))):
             w_found[pid].add("delivery confirmation")
+    # A plaque is work once someone saved a design, attached a file or moved it on; the automatic draft
+    # every new order gets is not.
+    for pl in db.scalars(select(Plaque).where(or_(Plaque.project_id.in_(pids or [-1]), Plaque.sacrifice_id.in_(sids or [-1])))):
+        real = pl.status not in (PlaqueStatus.draft, PlaqueStatus.ready_for_review) or db.scalar(
+            select(PlaqueVersion.id).where(PlaqueVersion.plaque_id == pl.id, PlaqueVersion.source != "auto").limit(1))
+        if real:
+            (w_found[pl.project_id] if pl.project_id else s_found[pl.sacrifice_id]).add("plaque")
     by_well = {str(p.well_id): p.id for p in wells}
     by_no = {str(s.sacrifice_no): s.id for s in sacs}
     by_pid, by_sid = {str(i): i for i in pids}, {str(i): i for i in sids}
@@ -122,9 +143,9 @@ def attached_work(db: Session, wells: list[Project], sacs: list[Sacrifice]) -> t
             w_found[by_well[a.entity_id]].add("plaque")
         elif a.action == "plaque.saved" and a.entity_type == "sacrifice" and a.entity_id in by_no:
             s_found[by_no[a.entity_id]].add("plaque")
-    # sacrifice edits made by a person (replace runs write theirs with this label)
+    # sacrifice edits made by a person (replace runs write theirs with this label; Shopify's are "system")
     for eid in db.scalars(select(AuditLog.entity_id).where(AuditLog.action == "sacrifice.update",
-                                                          AuditLog.actor_label.is_distinct_from(REPLACE_LABEL))):
+                                                          AuditLog.actor_label.not_in([REPLACE_LABEL, "system"]))):
         if eid in by_no:
             s_found[by_no[eid]].add("edited in the system")
     return ({k: sorted(v) for k, v in w_found.items()}, {k: sorted(v) for k, v in s_found.items()})
@@ -184,17 +205,12 @@ def replace_all(db: Session, data: dict, *, actor: User, file: str) -> dict:
     old_images = align.apply(db, numbering, actor=actor)
 
     found = imported_rows(db)
-    wells, sacs, txs = found["wells"], found["sacrifices"], found["transactions"]
+    txs = found["transactions"]
+    # Sheet only (18 Dec 2026): every well and sacrifice in the system is checked against the sheet, not only
+    # the ones earlier imports loaded. In the sheet: takes the sheet's values. Not in it: deleted unless worked on.
+    wells = list(db.scalars(select(Project).where(Project.is_sample.is_(False), Project.merged_into_id.is_(None))))
+    sacs = list(db.scalars(select(Sacrifice).where(Sacrifice.is_sample.is_(False))))
     w_work, s_work = attached_work(db, wells, sacs)
-    # Orders that came from Shopify or were typed in by hand and are in the workbook take the workbook's
-    # values too: the workbook is the master list of orders. They are never deleted by a replace.
-    new_w_ids = {w["well_id"] for w in data["wells"] if w.get("well_id")}
-    new_s_ids = {x["sacrifice_no"] for x in data["sacrifices"]}
-    mine_w, mine_s = {p.id for p in wells}, {x.id for x in sacs}
-    wells = wells + [p for p in db.scalars(select(Project).where(Project.well_id.in_(new_w_ids or {-1}),
-                                                                  Project.is_sample.is_(False))) if p.id not in mine_w]
-    sacs = sacs + [x for x in db.scalars(select(Sacrifice).where(Sacrifice.sacrifice_no.in_(new_s_ids or {-1}),
-                                                                  Sacrifice.is_sample.is_(False))) if x.id not in mine_s]
     created_con: list[str] = []
     con = _contractors(db, created_con)
 
@@ -312,7 +328,8 @@ def replace_all(db: Session, data: dict, *, actor: User, file: str) -> dict:
     rest = {**data, "wells": [w for w in data["wells"] if w.get("well_id") not in set(upd_w)],
             "sacrifices": [s for s in data["sacrifices"] if s["sacrifice_no"] not in set(upd_s)], "suqya": []}
     imp = import_full_workbook(db, rest, actor=actor)
-    rep["suqya"] = sync_suqya(db, data.get("suqya") or [], actor=actor, update_existing=True, delete_missing=True)
+    rep["suqya"] = sync_suqya(db, data.get("suqya") or [], actor=actor, update_existing=True, delete_missing=True,
+                              sheet_only=True)
     align.set_suqya_counter(db)
     imp["contractors_created"] = sorted(set(imp["contractors_created"]) | set(created_con))
 
@@ -365,7 +382,22 @@ def _orig_snapshot(db: Session, action: str, entity_id) -> dict | None:
 
 
 def _delete(db: Session, wells: list[Project], sacs: list[Sacrifice], txs: list[Transaction]) -> None:
+    from sqlalchemy import update
+    from app.models import ShopifyOrderItem
     pids = [p.id for p in wells]
+    if pids:  # the Shopify order and a sheep add-on stay; only their link to the deleted well goes
+        db.execute(update(ShopifyOrderItem).where(ShopifyOrderItem.project_id.in_(pids)).values(project_id=None))
+        db.execute(update(Sacrifice).where(Sacrifice.parent_project_id.in_(pids)).values(parent_project_id=None)
+                   .execution_options(synchronize_session=False))
+    if sacs:
+        db.execute(update(ShopifyOrderItem).where(ShopifyOrderItem.sacrifice_id.in_([x.id for x in sacs])).values(sacrifice_id=None))
+    # the automatic plaque draft goes with its order (a real plaque keeps the order, so never gets here)
+    pl_ids = list(db.scalars(select(Plaque.id).where(or_(Plaque.project_id.in_(pids or [-1]),
+                                                          Plaque.sacrifice_id.in_([x.id for x in sacs] or [-1])))))
+    if pl_ids:
+        db.execute(update(Plaque).where(Plaque.id.in_(pl_ids)).values(current_version_id=None))
+        db.execute(delete(PlaqueVersion).where(PlaqueVersion.plaque_id.in_(pl_ids)))
+        db.execute(delete(Plaque).where(Plaque.id.in_(pl_ids)).execution_options(synchronize_session=False))
     if pids:
         db.execute(delete(DeliveryConfirmation).where(DeliveryConfirmation.project_id.in_(pids)))
         db.execute(delete(ProjectEvent).where(ProjectEvent.project_id.in_(pids)))

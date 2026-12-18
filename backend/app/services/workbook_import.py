@@ -202,11 +202,13 @@ SUQYA_FIELDS = ("order_date", "donor_name", "quantity", "sale_price", "cost", "r
                 "sales_source", "shopify_order", "customer_phone")
 
 
-def sync_suqya(db: Session, rows: list[dict], *, actor: User, update_existing: bool, delete_missing: bool = False) -> dict:
+def sync_suqya(db: Session, rows: list[dict], *, actor: User, update_existing: bool, delete_missing: bool = False,
+               sheet_only: bool = False) -> dict:
     """Create the سقيا the system does not have yet. With update_existing, a سقيا with the same number takes the
     workbook's values (an empty cell never wipes a value; notes typed in the system are kept). With delete_missing,
     a سقيا that an earlier import created, that is no longer in the workbook and has no plaque or Shopify link,
-    is deleted (anything with work on it is kept and listed)."""
+    is deleted (anything with work on it is kept and listed). With sheet_only (18 Dec 2026), any سقيا not in the
+    workbook is deleted, also ones from Shopify or typed in, unless it has a plaque or was sent to the customer."""
     from app.models import ShopifyOrderItem, Suqya
     from app.services import phones, prayers, suqya as qsvc
     from app.services.audit import audit
@@ -256,14 +258,18 @@ def sync_suqya(db: Session, rows: list[dict], *, actor: User, update_existing: b
         nos = {r["suqya_no"] for r in rows}
         linked = set(db.scalars(select(ShopifyOrderItem.suqya_id).where(ShopifyOrderItem.suqya_id.is_not(None))))
         for no, s in sorted(have.items()):
-            if no in nos or SUQYA_MARK not in (s.notes or ""):
+            if no in nos or (not sheet_only and SUQYA_MARK not in (s.notes or "")):
                 continue
             why = [w for w, on in (("plaque", s.design or s.plaque_saved_at), ("sent to the customer", s.sent_at),
-                                   ("Shopify order", s.id in linked)) if on]
+                                   ("Shopify order", s.id in linked and not sheet_only)) if on]
             if why:
                 rep["kept"].append({"number": no, "why": why})
                 continue
             audit(db, "suqya.delete", "suqya", no, actor=actor, actor_label="workbook replace", before=qsvc.view(s))
+            if s.id in linked:  # the Shopify order stays; only its link to this سقيا goes
+                for it in db.scalars(select(ShopifyOrderItem).where(ShopifyOrderItem.suqya_id == s.id)):
+                    it.suqya_id = None
+                db.flush()
             db.delete(s)
             rep["deleted"].append(no)
         db.flush()

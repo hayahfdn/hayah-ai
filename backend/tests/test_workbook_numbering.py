@@ -205,3 +205,20 @@ def test_sheet_only_deletes_shopify_orders_not_in_the_sheet(system, db, tmp_path
     assert rep["wells_kept"] == [{"number": 1006, "why": ["plaque"]}]
     assert db.get(ShopifyOrder, o.id) is not None
     assert db.scalar(select(ShopifyOrderItem.project_id).where(ShopifyOrderItem.order_id == o.id)) is None
+
+
+def test_move_onto_a_number_with_an_old_sheet_row_state(system, db, tmp_path):
+    """Live 18 Dec 2026: a well moved onto a number whose Google Sheets row state was left from an older well
+    (UniqueViolation on uq_sheet_row_state_tab_key). The stale state is dropped, the moved one is kept."""
+    from app.models import SheetRowState
+    from app.services import workbook_replace as wr
+    from app.services.workbook_xlsx import read_workbook
+    db.add_all([SheetRowState(tab="Master Projects", row_key="1005", pushed_values={}, pushed_hash="old"),
+                SheetRowState(tab="Master Projects", row_key="1007", pushed_values={}, pushed_hash="mine")])
+    db.commit()
+    _book(tmp_path / "b.xlsx")
+    rep = wr.replace_all(db, read_workbook(tmp_path / "b.xlsx"), actor=system["admin"], file="b.xlsx")
+    db.flush()
+    assert {(m["from"], m["to"]) for m in rep["numbers"]["wells"]["moves"]} >= {(1007, 1005)}
+    keys = {s.row_key: s.pushed_hash for s in db.scalars(select(SheetRowState))}
+    assert keys.get("1005") == "mine" and "1007" not in keys

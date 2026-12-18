@@ -203,12 +203,13 @@ SUQYA_FIELDS = ("order_date", "donor_name", "quantity", "sale_price", "cost", "r
 
 
 def sync_suqya(db: Session, rows: list[dict], *, actor: User, update_existing: bool, delete_missing: bool = False,
-               sheet_only: bool = False) -> dict:
+               sheet_only: bool = False, keep_after: int | None = None) -> dict:
     """Create the سقيا the system does not have yet. With update_existing, a سقيا with the same number takes the
     workbook's values (an empty cell never wipes a value; notes typed in the system are kept). With delete_missing,
     a سقيا that an earlier import created, that is no longer in the workbook and has no plaque or Shopify link,
     is deleted (anything with work on it is kept and listed). With sheet_only (18 Dec 2026), any سقيا not in the
-    workbook is deleted, also ones from Shopify or typed in, unless it has a plaque or was sent to the customer."""
+    workbook is deleted, also ones from Shopify or typed in, unless it has a plaque or was sent to the customer.
+    keep_after: a سقيا whose Shopify order number is above it is newer than the sheet and is kept."""
     from app.models import ShopifyOrderItem, Suqya
     from app.services import phones, prayers, suqya as qsvc
     from app.services.audit import audit
@@ -262,6 +263,13 @@ def sync_suqya(db: Session, rows: list[dict], *, actor: User, update_existing: b
                 continue
             why = [w for w, on in (("plaque", s.design or s.plaque_saved_at), ("sent to the customer", s.sent_at),
                                    ("Shopify order", s.id in linked and not sheet_only)) if on]
+            if keep_after:
+                from app.services import workbook_align as align
+                k = align.order_keys(db, "suqya", [s]).get(s.id)
+                if k and int(k) > keep_after:
+                    rep.setdefault("from_shopify", []).append(
+                        {"number": no, "why": [f"Shopify order #{k}, after the sheet's last order #{keep_after}"]})
+                    continue
             if why:
                 rep["kept"].append({"number": no, "why": why})
                 continue

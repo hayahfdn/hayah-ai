@@ -62,7 +62,7 @@ def system(client, seeded, db):
     admin = db.scalar(select(User).where(User.email == "admin@hayah.local"))
     psvc.create_project(db, {"well_id": 1003, "customer_name": "Shopify #1339", "shopify_order": "#1339"}, actor=None, source="shopify")
     psvc.create_project(db, {"well_id": 1004, "customer_name": "Shopify #1400", "shopify_order": "#1400"}, actor=None, source="shopify")
-    psvc.create_project(db, {"well_id": 1007, "customer_name": "Newer than the sheet", "shopify_order": "#1500"}, actor=None, source="shopify")
+    psvc.create_project(db, {"well_id": 1007, "customer_name": "Not in the sheet", "shopify_order": "#1445"}, actor=None, source="shopify")
     fin.create_sacrifice(db, {"sacrifice_no": 3001, "donor_name": "Shopify sheep", "shopify_order": "#1339"}, actor=None, source="shopify")
     a = qsvc.create(db, {"donor_name": "متبرع", "shopify_order": "#1454"}, no=5, actor_label="Shopify")
     qsvc.create(db, {"donor_name": "متبرع 2", "shopify_order": "#1454"}, no=6, actor_label="Shopify")
@@ -85,7 +85,7 @@ def test_replace_moves_shopify_orders_to_the_workbook_numbers(system, db, tmp_pa
     assert wells[1004].shopify_order == "#1339" and wells[1004].customer_name == "Well of #1339"   # swapped with 1003
     assert wells[1003].shopify_order == "#1400" and wells[1003].customer_name == "Well of #1400"
     assert wells[1004].sale_amount == Decimal("499") and wells[1004].delivery_date == date(2026, 12, 10)
-    assert set(wells) == {1003, 1004}                      # #1500 is not in the sheet: deleted (sheet only, 18 Dec 2026)
+    assert set(wells) == {1003, 1004}                      # #1445 is older than the sheet's last order and not in it: deleted (sheet only, 18 Dec 2026)
     assert rep["wells_deleted"] == [1005]                  # (first moved right after the sheet's highest number)
     moves = {(m["from"], m["to"]) for m in rep["numbers"]["wells"]["moves"]}
     assert moves == {(1003, 1004), (1004, 1003), (1007, 1005)}
@@ -186,11 +186,11 @@ def test_sheet_only_deletes_shopify_orders_not_in_the_sheet(system, db, tmp_path
     from app.services.workbook_xlsx import read_workbook
     p = psvc.get_by_well_id(db, 1007)
     assert db.scalar(select(Plaque).where(Plaque.project_id == p.id)) is not None   # the automatic draft
-    o = ShopifyOrder(shopify_id=1500, name="#1500", raw={})
+    o = ShopifyOrder(shopify_id=1450, name="#1450", raw={})
     db.add(o)
     db.flush()
     db.add(ShopifyOrderItem(order_id=o.id, line_item_id=1, unit=1, kind="well", project_id=p.id))
-    worked = psvc.create_project(db, {"well_id": 1008, "customer_name": "Plaque approved", "shopify_order": "#1501"},
+    worked = psvc.create_project(db, {"well_id": 1008, "customer_name": "Plaque approved", "shopify_order": "#1452"},
                                  actor=None, source="shopify")
     db.scalar(select(Plaque).where(Plaque.project_id == worked.id)).status = PlaqueStatus.customer_approved
     db.commit()
@@ -200,11 +200,41 @@ def test_sheet_only_deletes_shopify_orders_not_in_the_sheet(system, db, tmp_path
     wr.finish(db, rep, actor=system["admin"], backup={"files": []})
     db.commit()
     left = {x.well_id: x for x in db.scalars(select(Project).where(Project.is_sample.is_(False)))}
-    assert left[1006].shopify_order == "#1501"            # kept for its plaque (moved after the sheet's top)
+    assert left[1006].shopify_order == "#1452"            # kept for its plaque (moved after the sheet's top)
     assert set(left) == {1003, 1004, 1006} and rep["wells_deleted"] == [1005]
     assert rep["wells_kept"] == [{"number": 1006, "why": ["plaque"]}]
     assert db.get(ShopifyOrder, o.id) is not None
     assert db.scalar(select(ShopifyOrderItem.project_id).where(ShopifyOrderItem.order_id == o.id)) is None
+
+
+def test_shopify_orders_after_the_sheets_last_order_are_kept(system, db, tmp_path):
+    """Hayah, 18 Dec 2026: "only take from the sheet orders till #1639, complete the rest from shopify from #1640".
+    The test sheet's last Shopify order is #1454: a newer Shopify well, sacrifice and سقيا stay; an older one
+    that is not in the sheet still goes."""
+    from app.models import Project, Sacrifice, Suqya
+    from app.services import finance as fin, projects as psvc, workbook_replace as wr
+    from app.services.workbook_xlsx import read_workbook
+    psvc.create_project(db, {"well_id": 1008, "customer_name": "New from Shopify", "shopify_order": "#1460"},
+                        actor=None, source="shopify")
+    psvc.create_project(db, {"well_id": 1009, "customer_name": "Old, not in the sheet", "shopify_order": "#1440"},
+                        actor=None, source="shopify")
+    db.add(Sacrifice(sacrifice_no=3100, donor_name="New sheep", shopify_order="#1461"))
+    db.add(Suqya(suqya_no=140, donor_name="New water", shopify_order="#1462"))
+    db.add(Suqya(suqya_no=141, donor_name="Old water", shopify_order="#1300"))
+    db.commit()
+
+    _book(tmp_path / "b.xlsx")
+    rep = wr.replace_all(db, read_workbook(tmp_path / "b.xlsx"), actor=system["admin"], file="b.xlsx")
+    db.commit()
+    assert rep["sheet_last_order"] == 1454
+    wells = {x.shopify_order: x for x in db.scalars(select(Project).where(Project.is_sample.is_(False)))}
+    assert "#1460" in wells and "#1440" not in wells
+    assert [k["why"] for k in rep["wells_from_shopify"]] == [["Shopify order #1460, after the sheet's last order #1454"]]
+    assert db.scalar(select(Sacrifice).where(Sacrifice.shopify_order == "#1461")) is not None
+    assert len(rep["sacrifices_from_shopify"]) == 1
+    left = {q.shopify_order for q in db.scalars(select(Suqya))}
+    assert "#1462" in left and "#1300" not in left
+    assert len(rep["suqya"]["from_shopify"]) == 1
 
 
 def test_move_onto_a_number_with_an_old_sheet_row_state(system, db, tmp_path):

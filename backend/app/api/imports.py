@@ -100,6 +100,20 @@ async def replace_workbook(file: UploadFile | None = File(None), url: str | None
             "problems": sorted(data["problems"], key=lambda p: ORDER.get(p["kind"], 3))}
 
 
+@router.get("/last")
+def last_upload(db: Session = Depends(get_db), _: User = Depends(require_roles(ADMINS))):
+    """The last time a sheet replaced the data, so the upload page can say plainly that it is done."""
+    from sqlalchemy import select
+    from app.models import AuditLog
+    a = db.scalar(select(AuditLog).where(AuditLog.action == "workbook.replace").order_by(AuditLog.id.desc()).limit(1))
+    if a is None:
+        return None
+    who = db.get(User, a.actor_user_id) if a.actor_user_id else None
+    after = a.after or {}
+    return {"file": a.entity_id, "at": a.at, "by": (who.full_name if who else None) or a.actor_label,
+            "after": after.get("after"), "sheet_last_order": after.get("sheet_last_order")}
+
+
 @backups.get("")
 def list_backups(_: User = Depends(require_roles(ADMINS))):
     from app.services.backup import list_backups as lb

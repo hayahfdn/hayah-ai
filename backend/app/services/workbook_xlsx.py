@@ -4,7 +4,8 @@ What is read (sheet names as in the workbook):
   * April … Dec, Jan …     -> wells (any sheet named after a month)
   * S MAY, S OCT, S Dec …  -> sacrifices ("S " + month)
   * Su Nov, Su Dec …       -> سقيا orders ("Su " + month), added 13 Dec 2026
-  * Pak 1-5, Bang 1, Nep 1-2, India 1-3, Ahmed Masri -> contractor payments and extra charges
+  * Pak 1-5, Bang 1-2, Nep 1-2, India 1-3, TZ 1 (was "Ahmed Masri"), SA 1 (سقيا supplier) and any
+    new sheet named like them ("Pak 6", "Bang 3"...) -> contractor payments and extra charges
   * UK Account             -> Wise bank rows
   * Mo, Ghazi, Cliq        -> partner accounts
   * Ads                    -> ad channel for each ad row, and ads paid by partners
@@ -27,6 +28,21 @@ MONTHS = {"jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
           "oct": 10, "october": 10, "nov": 11, "november": 11, "dec": 12, "december": 12}
 FIRST_YEAR = 2026  # the workbook starts in April 2026: Jan-Mar sheets without dates belong to the next year
 LEDGERS = ["Pak 1", "Pak 2", "Pak 3", "Pak 4", "Pak 5", "Bang 1", "Nep 1", "Nep 2", "India 1", "India 2", "India 3", "Ahmed Masri"]
+LEDGER_NAME = re.compile(r"(pak|pk|nep|india|bang|tz|tiz|sa)\s*\d+", re.I)  # a contractor ledger sheet (17 Dec 2026)
+
+
+def ledger_sheets(titles) -> list[str]:
+    """Contractor ledger sheets in the workbook: every sheet named like "Pak 1", "Bang 2", "TZ 1", "SA 1".
+    "Ahmed Masri" is the old name of TZ 1; it is read only when there is no TZ 1 sheet (never both)."""
+    names = [t for t in titles if LEDGER_NAME.fullmatch(str(t).strip())]
+    if "Ahmed Masri" in titles and not any(contractor_code(t) == "TZ1" for t in names):
+        names.append("Ahmed Masri")
+    return names
+
+
+def ledger_kind(name) -> str:
+    code = contractor_code(name) or ""
+    return "sacrifice" if code.startswith("TZ") else "suqya" if code.startswith("SA") else "well"
 
 WELL_HEADERS = {
     "الرقم": "well_id", "تاريخ الطلب": "order_date", "اسم البئر": "customer_name", "تاريخ الاستلام": "received_date",
@@ -99,10 +115,11 @@ def contractor_code(text) -> str | None:
     t = str(text).strip().lower()
     if t == "ahmed masri":
         return "TZ1"
-    m = re.fullmatch(r"(pak|pk|nep|india|bang|tz|tiz)\s*(\d+)", t)
+    m = re.fullmatch(r"(pak|pk|nep|india|bang|tz|tiz|sa)\s*(\d+)", t)
     if not m:
         return None
-    pre = {"pak": "PAK", "pk": "PAK", "nep": "NEP", "india": "IND", "bang": "BANG", "tz": "TZ", "tiz": "TZ"}[m.group(1)]
+    pre = {"pak": "PAK", "pk": "PAK", "nep": "NEP", "india": "IND", "bang": "BANG", "tz": "TZ", "tiz": "TZ",
+           "sa": "SA"}[m.group(1)]
     return f"{pre}{int(m.group(2))}"
 
 
@@ -113,10 +130,12 @@ def hint_contractor(desc: str) -> str | None:
         found.add(f"PAK{m.group(2)}")
     for m in re.finditer(r"\bindia\s*(\d)", d):
         found.add(f"IND{m.group(1)}")
-    if "bang" in d:
-        found.add("BANG1")
-    if "ahmed masri" in d:
+    for m in re.finditer(r"\bbang\s*(\d)?", d):
+        found.add(f"BANG{m.group(1) or 1}")
+    if "ahmed masri" in d or re.search(r"\btz\s*1\b", d):
         found.add("TZ1")
+    for m in re.finditer(r"\bsa\s*(\d)\b", d):
+        found.add(f"SA{m.group(1)}")
     return found.pop() if len(found) == 1 else None
 
 
@@ -342,10 +361,11 @@ class Reader:
     # ---------- contractor ledgers ----------
     def ledgers(self):
         self.ledger_payments = []
+        names = ledger_sheets(list(self.sheets))
         for name in LEDGERS:
-            if name not in self.sheets:
+            if name not in self.sheets and not (name == "Ahmed Masri" and "TZ1" in {contractor_code(n) for n in names}):
                 self.problem(name, "ledger sheet not found")
-                continue
+        for name in names:
             code = contractor_code(name)
             last_date = None
             for rown, hdr, vals in self.rows(name):
@@ -361,7 +381,7 @@ class Reader:
                 is_well = isinstance(wid, (int, float))
                 if cost is not None and is_well:
                     self.out["ledger_costs"].append({"contractor": code, "id": int(wid), "cost": cost, "where": where,
-                                                     "kind": "sacrifice" if name == "Ahmed Masri" else "well"})
+                                                     "kind": ledger_kind(name)})
                 elif cost is not None:
                     self.out["transactions"].append({
                         "date": dt or last_date, "kind": "operating_expense", "direction": "out", "account": None,
@@ -545,15 +565,16 @@ class Reader:
     def cost_check(self):
         wells = {w["well_id"]: w for w in self.out["wells"] if w.get("well_id")}
         sacs = {s["sacrifice_no"]: s for s in self.out["sacrifices"]}
+        suqya = {q["suqya_no"]: {**q, "contractor": None} for q in self.out["suqya"]}
         seen = set()
         for lc in self.out["ledger_costs"]:
-            src = sacs if lc["kind"] == "sacrifice" else wells
+            src = {"sacrifice": sacs, "suqya": suqya}.get(lc["kind"], wells)
             item = src.get(lc["id"])
             seen.add((lc["kind"], lc["id"]))
             if not item:
                 self.problem(lc["where"], f"{lc['kind']} {lc['id']} is on the ledger (${lc['cost']}) but not on any month sheet", "action")
                 continue
-            if item.get("contractor") != lc["contractor"]:
+            if lc["kind"] != "suqya" and item.get("contractor") != lc["contractor"]:
                 self.problem(lc["where"], f"{lc['kind']} {lc['id']}: month sheet says contractor {item.get('contractor')}, "
                                           f"ledger is {lc['contractor']}", "action")
             if (item.get("cost") or 0) != lc["cost"]:

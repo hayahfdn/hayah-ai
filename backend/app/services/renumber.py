@@ -19,7 +19,7 @@ import json
 import re
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select, text, update
+from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.orm import Session
 
 from app.models import (AuditLog, Plaque, PlaqueVersion, Project, Sacrifice, SheetRowState, ShopifyOrder,
@@ -139,6 +139,10 @@ def _after_project_moves(db: Session, done: list[tuple], *, actor: User | None, 
     _rewrite_audit(db, "project", moves)
     for old, new in moves.items():
         db.execute(update(SheetRowState).where(SheetRowState.row_key == str(old)).values(row_key=f"~{new}"))
+    # A number a well moves onto can still have an old Google Sheets row state (a well that was deleted or
+    # moved before): drop it, the next sheet sync writes the row again. Otherwise the move hits the unique key.
+    for tab, key in db.execute(select(SheetRowState.tab, SheetRowState.row_key).where(SheetRowState.row_key.like("~%"))).all():
+        db.execute(delete(SheetRowState).where(SheetRowState.tab == tab, SheetRowState.row_key == key[1:]))
     db.execute(update(SheetRowState).where(SheetRowState.row_key.like("~%")).values(row_key=func.substr(SheetRowState.row_key, 2)))
     images = []
     for project, old, new in done:

@@ -85,8 +85,8 @@ def test_replace_moves_shopify_orders_to_the_workbook_numbers(system, db, tmp_pa
     assert wells[1004].shopify_order == "#1339" and wells[1004].customer_name == "Well of #1339"   # swapped with 1003
     assert wells[1003].shopify_order == "#1400" and wells[1003].customer_name == "Well of #1400"
     assert wells[1004].sale_amount == Decimal("499") and wells[1004].delivery_date == date(2026, 12, 10)
-    assert wells[1005].shopify_order == "#1500"            # newer than the sheet: right after its highest number
-    assert set(wells) == {1003, 1004, 1005}
+    assert set(wells) == {1003, 1004}                      # #1500 is not in the sheet: deleted (sheet only, 18 Dec 2026)
+    assert rep["wells_deleted"] == [1005]                  # (first moved right after the sheet's highest number)
     moves = {(m["from"], m["to"]) for m in rep["numbers"]["wells"]["moves"]}
     assert moves == {(1003, 1004), (1004, 1003), (1007, 1005)}
 
@@ -175,3 +175,33 @@ def test_upload_creates_ledger_contractors_and_suqya_supplier_balance(system, db
     tot = fin.contractor_ledger(db, sa)["totals"]
     assert (tot["invoiced"], tot["paid"], tot["owed"]) == (207.0, 50.0, 157.0)   # 3 سقيا × $69, one $50 payment
 
+
+
+def test_sheet_only_deletes_shopify_orders_not_in_the_sheet(system, db, tmp_path):
+    """Hayah, 18 Dec 2026: only the sheet's orders stay. A Shopify order not in the sheet is deleted from the
+    system (with its automatic plaque draft); the Shopify order itself stays on the Shopify orders page.
+    One with a real plaque is kept and listed."""
+    from app.models import Plaque, PlaqueStatus, Project, ShopifyOrder, ShopifyOrderItem
+    from app.services import projects as psvc, workbook_replace as wr
+    from app.services.workbook_xlsx import read_workbook
+    p = psvc.get_by_well_id(db, 1007)
+    assert db.scalar(select(Plaque).where(Plaque.project_id == p.id)) is not None   # the automatic draft
+    o = ShopifyOrder(shopify_id=1500, name="#1500", raw={})
+    db.add(o)
+    db.flush()
+    db.add(ShopifyOrderItem(order_id=o.id, line_item_id=1, unit=1, kind="well", project_id=p.id))
+    worked = psvc.create_project(db, {"well_id": 1008, "customer_name": "Plaque approved", "shopify_order": "#1501"},
+                                 actor=None, source="shopify")
+    db.scalar(select(Plaque).where(Plaque.project_id == worked.id)).status = PlaqueStatus.customer_approved
+    db.commit()
+
+    _book(tmp_path / "b.xlsx")
+    rep = wr.replace_all(db, read_workbook(tmp_path / "b.xlsx"), actor=system["admin"], file="b.xlsx")
+    wr.finish(db, rep, actor=system["admin"], backup={"files": []})
+    db.commit()
+    left = {x.well_id: x for x in db.scalars(select(Project).where(Project.is_sample.is_(False)))}
+    assert left[1006].shopify_order == "#1501"            # kept for its plaque (moved after the sheet's top)
+    assert set(left) == {1003, 1004, 1006} and rep["wells_deleted"] == [1005]
+    assert rep["wells_kept"] == [{"number": 1006, "why": ["plaque"]}]
+    assert db.get(ShopifyOrder, o.id) is not None
+    assert db.scalar(select(ShopifyOrderItem.project_id).where(ShopifyOrderItem.order_id == o.id)) is None

@@ -39,7 +39,7 @@ def _import(db, user, data, name="v1.xlsx"):
 
 @pytest.fixture
 def setup(client, seeded, db):
-    from app.models import FinalVideo, Plaque, Project, Sacrifice, Transaction, User, WiseTransaction
+    from app.models import FinalVideo, Plaque, PlaqueStatus, Project, Sacrifice, Transaction, User, WiseTransaction
     from app.services import projects as psvc
     admin = db.scalar(select(User).where(User.email == "admin@hayah.local"))
     _import(db, admin, _data([_w(7001, "Old name", Decimal("140")), _w(7002, "Has plaque", Decimal("140")),
@@ -51,7 +51,7 @@ def setup(client, seeded, db):
     p1 = psvc.get_by_well_id(db, 7001)
     psvc.update_project(db, p1, {"customer_name": "Typed by hand", "village": "Mithi",
                                  "notes": (p1.notes or "") + "\nCustomer called on 20 Nov"}, actor=admin)
-    db.add(Plaque(kind="well", project_id=psvc.get_by_well_id(db, 7002).id))
+    db.add(Plaque(kind="well", project_id=psvc.get_by_well_id(db, 7002).id, status=PlaqueStatus.customer_approved))
     s2 = db.scalar(select(Sacrifice).where(Sacrifice.sacrifice_no == 5002))
     db.add(FinalVideo(kind="sacrifice", sacrifice_id=s2.id))
     t1 = db.scalar(select(Transaction).where(Transaction.reference == "A"))
@@ -76,8 +76,8 @@ def test_replace_updates_in_place_keeps_work_and_deletes_the_rest(setup, db):
     db.commit()
 
     wells = {p.well_id: p for p in db.scalars(select(Project).where(Project.is_sample.is_(False)))}
-    assert set(wells) == {7001, 7002, 7004, 7005}          # 7003 deleted, 7002 kept for its plaque,
-    # the hand-typed 7500 is not in the workbook: numbered right after the sheet's highest number (13 Dec 2026)
+    assert set(wells) == {7001, 7002, 7004}                # 7003 deleted, 7002 kept for its plaque,
+    # the hand-typed 7500 is not in the sheet and nobody worked on it: deleted (sheet only, 18 Dec 2026)
     p1 = wells[7001]
     assert p1.id == setup["p1_id"]                         # same record: everything linked to it stays linked
     assert p1.customer_name == "New name" and p1.sale_amount == Decimal("200.00")
@@ -85,7 +85,7 @@ def test_replace_updates_in_place_keeps_work_and_deletes_the_rest(setup, db):
     assert "Customer called on 20 Nov" in p1.notes         # notes typed in the system kept
     assert p1.delivery_date == date(2026, 11, 20)
     assert rep["wells_kept"] == [{"number": 7002, "why": ["plaque"]}]
-    assert rep["wells_deleted"] == [7003]
+    assert rep["wells_deleted"] == [7003, 7005]            # 7500 was first moved after the sheet's top
     assert rep["hand_edits_overwritten"][0] == {"number": 7001, "fields": ["customer_name"]}
 
     sacs = {s.sacrifice_no: s for s in db.scalars(select(Sacrifice).where(Sacrifice.is_sample.is_(False)))}
@@ -115,7 +115,7 @@ def test_replace_twice_and_remove_afterwards(setup, db, client):
     done = client.post(f"/api/admin/imports/{imports[0]['id']}/remove", headers=admin, params={"apply": True}).json()
     assert done["applied"]
     left = set(db.scalars(select(Project.well_id).where(Project.is_sample.is_(False))))
-    assert left == {7001, 7002, 7005}  # (7500 was renumbered after the sheet) 7001 was edited by hand (its timeline shows it) and 7002 has a plaque: both kept
+    assert left == {7001, 7002}  # 7001 was edited by hand (its timeline shows it) and 7002 has a plaque: both kept
 
 
 def _book(rows) -> bytes:

@@ -2,7 +2,7 @@ import OpenIcon from "../OpenIcon";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, download, Project } from "../api";
-import { EDITORS, MANAGERS, useAuth } from "../App";
+import { EDITORS, seesProfit, useAuth } from "../App";
 import { useI18n } from "../i18n";
 import { Empty, ErrorBox, Modal, Status, toast, useApi } from "../ui";
 import ProjectForm from "./ProjectForm";
@@ -14,7 +14,7 @@ import { wellTypeLabel } from "../wellTypes";
 
 export default function Projects() {
   const { t, st, fmtDate, num } = useI18n();
-  const { can, refreshCounts } = useAuth();
+  const { can, refreshCounts, user } = useAuth();
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   // ?new=1&phone=…&name=… (from a WhatsApp chat): open the new-order form already filled in
@@ -29,7 +29,7 @@ export default function Projects() {
     <>
       <div className="topbar"><h1>{t("nav_projects")}</h1>
         <div style={{ display: "flex", gap: 8 }}>
-          {can(...MANAGERS) && <button onClick={() => download("/api/projects/export.csv", "hayah-projects.csv")}>{t("export_csv")}</button>}
+          {seesProfit(user) && <button onClick={() => download("/api/projects/export.csv", "hayah-projects.csv")}>{t("export_csv")}</button>}
           {can(...EDITORS) && <button title={t("resort_help")} onClick={async () => {
             try { await api("/api/projects/resort", { method: "POST" }); const n = new URLSearchParams(params); n.delete("page"); n.delete("sort"); setParams(n); reload(); toast(t("resort_done")); }
             catch (e: any) { toast(e.message); } }}>⇅ {t("resort")}</button>}

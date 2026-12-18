@@ -41,17 +41,17 @@ def test_plan_previews_and_apply_writes_through_audited_path(client, admin, mana
         ("update_well", "9003", {"construction_status": "completed", "cost": "1100", "contractor_id": "PAK2"}),
         ("add_transaction", "", {"date": "2026-11-18", "kind": "ad_spend", "channel": "Facebook", "amount": "40", "account_id": "WISE"}),
     )}
-    plan = client.post("/api/assistant/plan", headers=manager, json={"prompt": prompt}).json()
+    plan = client.post("/api/assistant/plan", headers=admin, json={"prompt": prompt}).json()
     assert plan["can_apply"], plan
-    before = client.get("/api/projects/9003", headers=manager).json()
+    before = client.get("/api/projects/9003", headers=admin).json()
     assert before["construction_status"] == "in_progress"  # planning wrote nothing
     ch = {c["field"]: c for c in plan["operations"][0]["changes"]}
     assert ch["construction_status"]["from"] == "in_progress" and ch["construction_status"]["to"] == "completed"
     assert db.query(UsageRecord).filter_by(service="anthropic").count() == 1
 
-    r = client.post("/api/assistant/apply", headers=manager, json={"prompt": prompt, "operations": plan["operations"]})
+    r = client.post("/api/assistant/apply", headers=admin, json={"prompt": prompt, "operations": plan["operations"]})
     assert r.status_code == 200 and r.json()["applied"] == 2
-    after = client.get("/api/projects/9003", headers=manager).json()
+    after = client.get("/api/projects/9003", headers=admin).json()
     assert after["construction_status"] == "completed" and after["cost"] == "1100.00"
     assert after["delivery_status"] == "pending"  # completion is never delivery
     assert db.query(AuditLog).filter(AuditLog.action == "assistant.apply").count() == 1
@@ -80,10 +80,10 @@ def test_new_number_written_in_prompt_is_allowed_arabic_digits(client, admin, ma
     prompt = "أضف أضحية رقم ٣٠٩٠ خروف التكلفة ١٢٠"
     fake_claude["next"] = {"summary": "", "questions": [], "operations": ops(
         ("create_sacrifice", "3090", {"animal_type": "خروف", "cost": "120", "contractor_id": "TZ1"}))}
-    plan = client.post("/api/assistant/plan", headers=manager, json={"prompt": prompt}).json()
+    plan = client.post("/api/assistant/plan", headers=admin, json={"prompt": prompt}).json()
     assert plan["can_apply"], plan
-    assert client.post("/api/assistant/apply", headers=manager, json={"prompt": prompt, "operations": plan["operations"]}).status_code == 200
-    assert client.patch("/api/sacrifices/3090", headers=manager, json={}).json()["cost"] == "120.00"
+    assert client.post("/api/assistant/apply", headers=admin, json={"prompt": prompt, "operations": plan["operations"]}).status_code == 200
+    assert client.patch("/api/sacrifices/3090", headers=admin, json={}).json()["cost"] == "120.00"
 
 
 def test_apply_is_all_or_nothing_and_rejects_stale_preview(client, admin, manager, fake_claude):

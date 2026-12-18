@@ -4,12 +4,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.deps import ADMINS, MANAGERS, require_roles
+from app.deps import ADMINS, MANAGERS, require_profit_viewer, require_roles
 from app.models import User
 from app.services import wise as svc
 
 router = APIRouter(prefix="/api/wise", tags=["wise"])
-MGR = Depends(require_roles(MANAGERS))
+MGR = Depends(require_profit_viewer)  # money: Ghazi and Hayah only (18 Dec 2026)
 
 
 class TokenIn(BaseModel):

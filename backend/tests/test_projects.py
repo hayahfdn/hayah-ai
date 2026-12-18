@@ -76,6 +76,7 @@ def test_well_id_check(client, manager):
     assert r["exists"] and r["highest_existing"] == 9012 and r["suggested_next"] == 9013
 
 
-def test_csv_export_utf8(client, manager):
-    r = client.get("/api/projects/export.csv", headers=manager)
+def test_csv_export_utf8(client, admin, manager):
+    assert client.get("/api/projects/export.csv", headers=manager).status_code == 403  # has costs: Ghazi and Hayah only
+    r = client.get("/api/projects/export.csv", headers=admin)
     assert r.status_code == 200 and "عائلة أحمد" in r.text and r.text.count("\n") == 13

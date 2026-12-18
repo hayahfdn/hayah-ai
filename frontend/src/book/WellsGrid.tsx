@@ -5,7 +5,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import type { CellValueChangedEvent, ColDef, GridApi } from "ag-grid-community";
 import { useNavigate } from "react-router-dom";
 import { api, Contractor, dataChanged, download, forWells, Project } from "../api";
-import { MANAGERS, useAuth } from "../App";
+import { MANAGERS, seesProfit, useAuth } from "../App";
 import { useI18n } from "../i18n";
 import { ErrorBox, Modal, toast, useApi } from "../ui";
 import ProjectForm from "../pages/ProjectForm";
@@ -74,7 +74,8 @@ export default function WellsGrid({ month, contractorId, height, title }: { mont
       field, headerName: t(field as string), editable: (p) => editable(field as string) && !p.node.isRowPinned(), ...extra,
     });
     const showSale = !isContractor;  // selling price: everyone on the team
-    const showMoney = manager;        // cost and profit: managers only
+    const showMoney = seesProfit(user);  // cost and profit: Ghazi and Hayah only (18 Dec 2026)
+    const showProfit = showMoney;
     // short view (default): only the everyday columns; «كل التفاصيل» shows the rest
     const extra = (d: ColDef<Project>): ColDef<Project> => ({ ...d, hide: !full });
     const c: (ColDef<Project> | false)[] = [
@@ -100,7 +101,7 @@ export default function WellsGrid({ month, contractorId, height, title }: { mont
         filterValueGetter: (p) => (p.data?.contractor_id ? codeById[p.data.contractor_id] : "") }),
       showSale && moneyCol<Project>("sale_amount", t("sale_amount"), manager || staff, money),
       showMoney && moneyCol<Project>("cost", t("cost"), manager, money),
-      showMoney && { colId: "profit", headerName: t("profit"), editable: false, width: 105, cellClass: "num locked",
+      showProfit && { colId: "profit", headerName: t("profit"), editable: false, width: 105, cellClass: "num locked",
         valueGetter: (p) => (p.data?.sale_amount == null && p.data?.cost == null ? null : n(p.data?.sale_amount) - n(p.data?.cost)),
         valueFormatter: (p) => money(p.value), cellClassRules: { "neg": (p) => n(p.value) < 0 } },
       extra(col("payment_method", { width: 125 })),
@@ -118,7 +119,7 @@ export default function WellsGrid({ month, contractorId, height, title }: { mont
       extra(col("notes", { width: 240, cellEditor: "agLargeTextCellEditor", cellEditorPopup: true })),
     ];
     return c.filter(Boolean) as ColDef<Project>[];
-  }, [t, st, lang, editable, manager, staff, isContractor, contractors.data, codeById, lists.data, money, full]);
+  }, [t, st, lang, editable, manager, staff, isContractor, contractors.data, codeById, lists.data, money, full, user]);
 
   const totals = useMemo(() => [{ id: -1, well_id: null as any, customer_name: `${rows.length} ${t("wells")}`,
     sale_amount: String(sum(rows, (r) => r.sale_amount)), cost: String(sum(rows, (r) => r.cost)) } as Partial<Project>], [rows, t]);
@@ -165,7 +166,7 @@ export default function WellsGrid({ month, contractorId, height, title }: { mont
         {full && (manager || staff) && <button title={t("resort_help")} onClick={resort}>⇅ {t("resort")}</button>}
         {(manager || staff) && <button title={t("undo_last_help")} onClick={undoLast}>↶ {t("undo_last")}</button>}
         {full && (manager || staff) && <button onClick={() => setHistory(true)}>{t("undo_title")}</button>}
-        {full && manager && !month && !contractorId && <button onClick={() => download("/api/projects/export.csv", "hayah-projects.csv")}>{t("export_csv")}</button>}
+        {full && seesProfit(user) && !month && !contractorId && <button onClick={() => download("/api/projects/export.csv", "hayah-projects.csv")}>{t("export_csv")}</button>}
         {(manager || staff) && <button className="primary" onClick={() => setCreating(true)}>+ {t("new_project")}</button>}
       </div>
       <ErrorBox error={projects.error} />

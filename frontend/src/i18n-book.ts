@@ -1,6 +1,6 @@
 // Labels for the finance workbook and the prompt editor (merged into i18n.tsx).
 export const bookEn: Record<string, string> = {
-  account: "Account", new_money_row: "New money row",   nav_book: "Workbook", tab_summary: "Financial Summary", tab_month: "Wells", tab_smonth: "S",
+  account: "Account", new_money_row: "New money row",   nav_book: "Workbook", tab_summary: "Financial Summary", sees_profit: "Sees profit", sees_profit_help: "Cost, profit, the Financial Summary and the money pages. Only Ghazi and Hayah, unless one of them adds someone.", profit_only: "Cost, profit and the money pages are for Ghazi and Hayah only.", tab_month: "Wells", tab_smonth: "S",
   book_help: "Every tab is like a sheet in your Excel file. Double-click a cell to edit, Enter to save. Totals update by themselves.",
   cost: "Cost", profit: "Profit", payment_method: "Payment method", extras: "Extras", shopify_order: "Shopify", received_date: "Received",
   sacrifice_no: "No.", donor_name: "Sacrifice name", animal_type: "Animal", sale_price: "Sale price", intention: "Intention",
@@ -92,7 +92,7 @@ export const bookEn: Record<string, string> = {
 };
 
 export const bookAr: Record<string, string> = {
-  account: "الحساب", new_money_row: "صف مالي جديد",   nav_book: "دفتر الحسابات", tab_summary: "الملخص المالي", tab_month: "آبار", tab_smonth: "ذبائح",
+  account: "الحساب", new_money_row: "صف مالي جديد",   nav_book: "دفتر الحسابات", tab_summary: "الملخص المالي", sees_profit: "يرى الربح", sees_profit_help: "التكلفة والربح والملخص المالي وصفحات الحسابات. لغازي وهيا فقط، إلا إذا أضاف أحدهما شخصاً آخر.", profit_only: "التكلفة والربح وصفحات الحسابات لغازي وهيا فقط.", tab_month: "آبار", tab_smonth: "ذبائح",
   book_help: "كل تبويب مثل ورقة في ملف الإكسل. انقر مرتين على الخلية للتعديل ثم Enter للحفظ. المجاميع تتحدث تلقائياً.",
   cost: "التكلفة", profit: "الربح", payment_method: "طريقة الدفع", extras: "الإضافات", shopify_order: "Shopify", received_date: "تاريخ الاستلام",
   sacrifice_no: "الرقم", donor_name: "اسم الذبيحة", animal_type: "نوع الذبيحة", sale_price: "سعر البيع", intention: "النية",

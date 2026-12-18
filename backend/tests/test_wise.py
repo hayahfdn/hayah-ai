@@ -8,6 +8,12 @@ from app.models import AuditLog, FinanceAccount, Transaction, TxKind, WiseTransa
 from app.services import wise
 from tests.conftest import login
 
+
+@pytest.fixture
+def manager(client, seeded):
+    """Money pages are for Ghazi and Hayah only (18 Dec 2026): the demo super admin stands in for them."""
+    return login(client, "admin@hayah.local")
+
 NOW = datetime.now(timezone.utc)
 
 
@@ -90,7 +96,9 @@ def test_record_once_and_ignore(client, manager, db, connected):
 def test_staff_and_token_rules(client, manager, db, seeded):
     staff = login(client, "staff@hayah.local")
     assert client.get("/api/wise/status", headers=staff).status_code == 403
-    assert client.put("/api/wise/token", headers=manager, json={"token": "x"}).status_code == 403  # super admin only
+    ops_mgr = login(client, "manager@hayah.local")
+    assert client.put("/api/wise/token", headers=ops_mgr, json={"token": "x"}).status_code == 403  # super admin only
+    assert client.get("/api/wise/status", headers=ops_mgr).status_code == 403  # money: Ghazi and Hayah only
     st = client.get("/api/wise/status", headers=manager).json()
     assert st["token"]["set"] is False and "token" not in str(st["token"].get("last4") or "")
     assert client.post("/api/wise/sync", headers=manager).status_code == 422

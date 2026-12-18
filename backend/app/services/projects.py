@@ -15,8 +15,8 @@ from app.models import (
 from app.services import addons, phones
 from app.services.audit import audit, jsonable, snapshot
 from app.services.jobs import enqueue
+from app.deps import sees_money
 
-FINANCE_ROLES = {Role.super_admin, Role.operations_manager}
 HIDDEN_FROM_STAFF = {"cost"}
 
 
@@ -102,8 +102,8 @@ def create_project(db: Session, data: dict, *, actor: User | None, source: str =
                    ip: str | None = None, is_sample: bool = False) -> Project:
     if get_by_well_id(db, data["well_id"]):
         raise HTTPException(409, f"Well ID {data['well_id']} already exists")
-    if actor and actor.role not in FINANCE_ROLES and data.get("cost") is not None:
-        raise HTTPException(403, "Only managers can set the well cost")
+    if actor and not sees_money(actor) and data.get("cost") is not None:
+        raise HTTPException(403, "Only Ghazi and Hayah can set the well cost")
     _check_contractor(db, data.get("contractor_id"))
     hints = data.pop("_phone_hints", None)
     fallback = data.pop("_phone_fallback_country", None)
@@ -146,8 +146,8 @@ def update_project(db: Session, project: Project, changes: dict, *, actor: User 
             raise HTTPException(403, "Contractors may only update construction progress and notes")
         if actor.contractor_id is None or project.contractor_id != actor.contractor_id:
             raise HTTPException(403, "This project is not assigned to you")
-    if actor and actor.role not in FINANCE_ROLES and "cost" in changes:
-        raise HTTPException(403, "Only managers can change the well cost")
+    if actor and not sees_money(actor) and "cost" in changes:
+        raise HTTPException(403, "Only Ghazi and Hayah can change the well cost")
     if "contractor_id" in changes:
         _check_contractor(db, changes["contractor_id"])
     if changes.get("extras") is not None:

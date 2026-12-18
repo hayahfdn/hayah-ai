@@ -83,7 +83,7 @@ def test_manager_lookup_includes_cost_and_sacrifices(client, admin, db, fake):
     from app.services.help_chat import lookup_sacrifice, lookup_well
     from app.models import User
     enable_ai(client, admin)
-    mgr = db.query(User).filter_by(email="manager@hayah.local").one()
+    mgr = db.query(User).filter_by(email="admin@hayah.local").one()  # cost: Ghazi and Hayah only
     st = db.query(User).filter_by(email="staff@hayah.local").one()
     assert "cost_usd" in lookup_well(db, mgr, 9001)
     assert lookup_sacrifice(db, st, 90001) == {"error": "Sacrifices are for managers only."}

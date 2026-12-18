@@ -10,7 +10,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useIsMobile } from "../nav";
 import { AddonPicker, splitAddons } from "../AddonPicker";
 import { ChangeNumber, NumberEditButton, OrderChip } from "../Renumber";
-import { MANAGERS, NUMBER_EDITORS, useAuth } from "../App";
+import { MANAGERS, NUMBER_EDITORS, seesProfit, useAuth } from "../App";
 import { WaPhoneIcon } from "../WaPhone";
 import { PhoneField } from "../PhoneField";
 
@@ -20,8 +20,9 @@ const STAFF_LOCKED = new Set(["cost", "delivery_date"]);
 
 export default function SacrificesGrid({ month, contractorId, height, title }: { month?: string; contractorId?: number; height?: string; title?: string }) {
   const { t, lang } = useI18n();
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const manager = can(...MANAGERS);
+  const showProfit = seesProfit(user);  // profit: Ghazi and Hayah only
   const money = useMoney();
   const data = useApi<Sacrifice[]>("/api/sacrifices", { month, contractor_id: contractorId });
   const contractors = useApi<Contractor[]>("/api/contractors");
@@ -61,8 +62,8 @@ export default function SacrificesGrid({ month, contractorId, height, title }: {
         valueFormatter: (p) => (p.node?.isRowPinned() ? "" : p.value ? codeById[p.value] || String(p.value) : "—"),
         filterValueGetter: (p) => (p.data?.contractor_id ? codeById[p.data.contractor_id] : "") }),
       col("animal_type", { width: 110, cellEditor: "agSelectCellEditor", cellEditorParams: { values: ["", ...(lists.data?.animal_types || [])] } }),
-      ...(manager ? [moneyCol<Sacrifice>("cost", t("cost"), true, money)] : []), moneyCol<Sacrifice>("sale_price", t("sale_price"), true, money),
-      ...(manager ? [{ colId: "profit", headerName: t("profit"), editable: false, width: 100, cellClass: "num locked",
+      ...(showProfit ? [moneyCol<Sacrifice>("cost", t("cost"), true, money)] : []), moneyCol<Sacrifice>("sale_price", t("sale_price"), true, money),
+      ...(showProfit ? [{ colId: "profit", headerName: t("profit"), editable: false, width: 100, cellClass: "num locked",
         valueGetter: (p: any) => (p.data?.sale_price == null && p.data?.cost == null ? null : n(p.data?.sale_price) - n(p.data?.cost)),
         valueFormatter: (p: any) => money(p.value) } as ColDef<Sacrifice>] : []),
       more(col("payment_method", { width: 120 })), col("extras", { headerName: t("addons"), width: 130, tooltipValueGetter: (p) => p.value || null }),
@@ -74,10 +75,10 @@ export default function SacrificesGrid({ month, contractorId, height, title }: {
       col("dedication", { width: 200, cellEditor: "agLargeTextCellEditor", cellEditorPopup: true }),
       more(col("notes", { width: 220, cellEditor: "agLargeTextCellEditor", cellEditorPopup: true })),
     ];
-  }, [t, lang, contractors.data, codeById, lists.data, money, manager, full]);
+  }, [t, lang, contractors.data, codeById, lists.data, money, manager, full, showProfit]);
 
   const totals = useMemo(() => [{ id: -1, donor_name: `${rows.length} ${t("sacrifices")}`,
-    cost: manager ? String(sum(rows, (r) => r.cost)) : null, sale_price: String(sum(rows, (r) => r.sale_price)) } as Partial<Sacrifice>], [rows, t, manager]);
+    cost: showProfit ? String(sum(rows, (r) => r.cost)) : null, sale_price: String(sum(rows, (r) => r.sale_price)) } as Partial<Sacrifice>], [rows, t, manager]);
 
   const onEdit = useCallback(async (e: CellValueChangedEvent<Sacrifice>) => {
     const field = e.colDef.field as string;
@@ -208,11 +209,12 @@ function SacrificeForm({ s, contractors, animals, addons, onClose, onSaved }: { 
   const [f, setF] = useState<any>({ ...s });
   const [err, setErr] = useState<string | null>(null);
   const [renumbering, setRenumbering] = useState(false);
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const manager = can(...MANAGERS);
+  const money = seesProfit(user);  // cost: Ghazi and Hayah only (18 Dec 2026)
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
   const keys = ["order_date", "donor_name", "customer_phone", "customer_phone_country", "delivery_date", "contractor_id", "animal_type", "cost", "sale_price", "payment_method",
-    "extras", "sales_source", "shopify_order", "intention", "dedication", "notes"].filter((k) => manager || !STAFF_LOCKED.has(k));
+    "extras", "sales_source", "shopify_order", "intention", "dedication", "notes"].filter((k) => (manager || !STAFF_LOCKED.has(k)) && (money || k !== "cost"));
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const body: any = {};
@@ -243,7 +245,7 @@ function SacrificeForm({ s, contractors, animals, addons, onClose, onSaved }: { 
         {contractors.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</select></Field>
       <Field label={t("animal_type")}><select value={f.animal_type ?? ""} onChange={set("animal_type")}><option value="">—</option>
         {[...new Set([...animals, ...(f.animal_type ? [f.animal_type] : [])])].map((a) => <option key={a} value={a}>{a}</option>)}</select></Field>
-      {manager && inp("cost", { type: "number", step: "0.01", min: 0 })}{inp("sale_price", { type: "number", step: "0.01", min: 0 })}
+      {money && inp("cost", { type: "number", step: "0.01", min: 0 })}{inp("sale_price", { type: "number", step: "0.01", min: 0 })}
       {inp("payment_method")}{inp("sales_source")}{inp("shopify_order")}{inp("intention")}
       <div className="field span-all"><label>{t("addons")}</label>
         <AddonPicker value={f.extras} options={addons} onChange={(v) => setF({ ...f, extras: v })} />

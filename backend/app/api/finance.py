@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.deps import FINANCE_VIEWERS, MANAGERS, NUMBER_EDITORS, PROJECT_CREATORS, client_ip, require_roles
+from app.deps import MANAGERS, NUMBER_EDITORS, PROJECT_CREATORS, client_ip, require_profit_viewer, require_roles, sees_money
 from app.models import Contractor, FinanceAccount, Sacrifice, Transaction, User
 from app.schemas import (
     AccountIn, AccountOut, ContractorOut, DirectDeliveryIn, ProjectOut, NumberChange, RenumberPlan, SacrificeBulkCreate, SacrificeCreate, SacrificeOut,
@@ -20,6 +20,8 @@ from app.services.audit import audit
 router = APIRouter(prefix="/api/finance", tags=["finance"])
 sacrifices = APIRouter(prefix="/api/sacrifices", tags=["sacrifices"])
 MGR = Depends(require_roles(MANAGERS))
+# Money pages (accounts, ledgers, transactions, summary): Ghazi and Hayah only (18 Dec 2026).
+MONEY = Depends(require_profit_viewer)
 # Employees (موظف) work with sacrifices too: every operational detail and the selling price.
 # Cost and profit stay with managers: stripped from every answer, refused on every write.
 SAC = Depends(require_roles(PROJECT_CREATORS))
@@ -28,19 +30,20 @@ STAFF_LOCKED_SAC = {"cost", "delivery_date"}  # a delivery date means delivered:
 
 def _sac(s: Sacrifice, user: User) -> SacrificeOut:
     o = SacrificeOut.model_validate(s)
-    return o if user.role in FINANCE_VIEWERS else o.model_copy(update={"cost": None})
+    return o if sees_money(user) else o.model_copy(update={"cost": None})
 
 
 def _guard_sac_write(data: dict, user: User) -> None:
-    if user.role in FINANCE_VIEWERS:
+    if sees_money(user):
         return
-    if bad := sorted(STAFF_LOCKED_SAC & set(data)):
-        raise HTTPException(403, f"Only managers can change: {', '.join(bad)}")
+    locked = {"cost"} if user.role in MANAGERS else STAFF_LOCKED_SAC  # other managers may still confirm delivery
+    if bad := sorted(locked & set(data)):
+        raise HTTPException(403, f"Not allowed to change: {', '.join(bad)}")
 
 
 # ---------- workbook tabs ----------
 @router.get("/workbook")
-def workbook(db: Session = Depends(get_db), _: User = MGR):
+def workbook(db: Session = Depends(get_db), _: User = MONEY):
     """Everything the bottom tab strip needs, in Excel order."""
     accounts = list(db.scalars(select(FinanceAccount).where(FinanceAccount.is_active.is_(True)).order_by(FinanceAccount.sort_order, FinanceAccount.id)))
     contractors = list(db.scalars(select(Contractor).where(Contractor.is_active.is_(True)).order_by(Contractor.country, Contractor.code)))
@@ -50,18 +53,19 @@ def workbook(db: Session = Depends(get_db), _: User = MGR):
 
 
 @router.get("/summary")
-def summary(include_samples: bool = True, db: Session = Depends(get_db), _: User = MGR):
+def summary(include_samples: bool = True, db: Session = Depends(get_db), _: User = Depends(require_profit_viewer)):
+    """The Financial Summary is all profit (gross, pure, margin, by month): Ghazi and Hayah only."""
     return fin.summary(db, include_samples=include_samples)
 
 
 # ---------- accounts ----------
 @router.get("/accounts", response_model=list[AccountOut])
-def accounts(db: Session = Depends(get_db), _: User = MGR):
+def accounts(db: Session = Depends(get_db), _: User = MONEY):
     return list(db.scalars(select(FinanceAccount).order_by(FinanceAccount.sort_order, FinanceAccount.id)))
 
 
 @router.post("/accounts", response_model=AccountOut, status_code=201)
-def create_account(body: AccountIn, db: Session = Depends(get_db), user: User = MGR):
+def create_account(body: AccountIn, db: Session = Depends(get_db), user: User = MONEY):
     code = body.code.upper()
     if db.scalar(select(FinanceAccount).where(func.upper(FinanceAccount.code) == code)):
         raise HTTPException(409, "An account with this code already exists")
@@ -75,7 +79,7 @@ def create_account(body: AccountIn, db: Session = Depends(get_db), user: User = 
 
 
 @router.get("/accounts/{code}/ledger")
-def account_ledger(code: str, db: Session = Depends(get_db), _: User = MGR):
+def account_ledger(code: str, db: Session = Depends(get_db), _: User = MONEY):
     a = db.scalar(select(FinanceAccount).where(func.upper(FinanceAccount.code) == code.upper()))
     if not a:
         raise HTTPException(404, "No such account")
@@ -87,7 +91,7 @@ def account_ledger(code: str, db: Session = Depends(get_db), _: User = MGR):
 
 
 @router.get("/contractors/{code}/ledger")
-def contractor_ledger(code: str, db: Session = Depends(get_db), _: User = MGR):
+def contractor_ledger(code: str, db: Session = Depends(get_db), _: User = MONEY):
     c = db.scalar(select(Contractor).where(func.upper(Contractor.code) == code.upper()))
     if not c:
         raise HTTPException(404, "No such contractor")
@@ -102,12 +106,12 @@ def contractor_ledger(code: str, db: Session = Depends(get_db), _: User = MGR):
 # ---------- transactions ----------
 @router.get("/transactions", response_model=list[TransactionOut])
 def transactions(account_id: int | None = None, contractor_id: int | None = None, kind: str | None = None,
-                 month: str | None = None, db: Session = Depends(get_db), _: User = MGR):
+                 month: str | None = None, db: Session = Depends(get_db), _: User = MONEY):
     return fin.list_transactions(db, account_id=account_id, contractor_id=contractor_id, kind=kind, month=month)
 
 
 @router.post("/transactions", response_model=TransactionOut, status_code=201)
-def create_tx(body: TransactionCreate, db: Session = Depends(get_db), user: User = MGR):
+def create_tx(body: TransactionCreate, db: Session = Depends(get_db), user: User = MONEY):
     t = fin.create_transaction(db, body.model_dump(), actor=user)
     db.commit()
     db.refresh(t)
@@ -115,7 +119,7 @@ def create_tx(body: TransactionCreate, db: Session = Depends(get_db), user: User
 
 
 @router.patch("/transactions/{tid}", response_model=TransactionOut)
-def update_tx(tid: int, body: TransactionUpdate, db: Session = Depends(get_db), user: User = MGR):
+def update_tx(tid: int, body: TransactionUpdate, db: Session = Depends(get_db), user: User = MONEY):
     t = db.get(Transaction, tid)
     if not t:
         raise HTTPException(404, "No such transaction")
@@ -131,7 +135,7 @@ def update_tx(tid: int, body: TransactionUpdate, db: Session = Depends(get_db), 
 
 
 @router.post("/transactions/{tid}/void", response_model=TransactionOut)
-def void_tx(tid: int, body: TransactionVoid, db: Session = Depends(get_db), user: User = MGR):
+def void_tx(tid: int, body: TransactionVoid, db: Session = Depends(get_db), user: User = MONEY):
     t = db.get(Transaction, tid)
     if not t:
         raise HTTPException(404, "No such transaction")
@@ -148,13 +152,18 @@ def deliver(well_id: int, body: DirectDeliveryIn, request: Request, db: Session 
     that manager in one step, with the full audit trail."""
     p = psvc.require_project(db, well_id, for_update=True)
     if p.delivery_status.value == "delivered" and p.delivery_date == body.delivery_date:
-        return p
+        return _proj(p, user)
     dc = dsvc.create_pending(db, p, delivery_date=body.delivery_date, source="dashboard", requested_by=user,
                              notes=body.note or "Entered by a manager in the sheet")
     dsvc.decide(db, dc, approve=True, actor=user, note=body.note or "Confirmed by manager in the sheet", ip=client_ip(request))
     db.commit()
     db.refresh(p)
-    return p
+    return _proj(p, user)
+
+
+def _proj(p, user: User) -> ProjectOut:
+    o = ProjectOut.model_validate(p)
+    return o if sees_money(user) else o.model_copy(update={"cost": None})
 
 
 # ---------- sacrifices ----------
@@ -243,7 +252,7 @@ def change_number(no: int, body: NumberChange, request: Request, db: Session = D
     out = rn.renumber_sacrifice(db, s, body.new_number, actor=user, ip=client_ip(request))
     db.commit()
     db.refresh(s)
-    return {**out, "sacrifice": SacrificeOut.model_validate(s).model_dump(mode="json")}
+    return {**out, "sacrifice": _sac(s, user).model_dump(mode="json")}
 
 
 @sacrifices.post("", response_model=SacrificeOut, status_code=201)

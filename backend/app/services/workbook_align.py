@@ -69,9 +69,19 @@ def sheet_last_order(data: dict) -> int | None:
     return max(nums) if nums else None
 
 
-def plan(db: Session, data: dict) -> dict:
-    """{kind: {"moves": [(record, old, new, why)], "extra": [...], "next": n}} without changing anything."""
+def plan(db: Session, data: dict, *, cutoff: int | None = None) -> dict:
+    """{kind: {"moves": [(record, old, new, why)], "extra": [...], "next": n}} without changing anything.
+
+    cutoff: the sheet's last Shopify order. Shopify orders after it are numbered first after the sheet, from the
+    Shopify setting "First Well ID / sacrifice number to use" when that is higher (Hayah, 18 Dec 2026: "add the
+    next well from shopify as number 1630 and continue from there")."""
     out = {}
+    try:
+        from app.services.shopify import config as shop_config
+        cfg = shop_config(db)
+    except Exception:  # noqa: BLE001 - no Shopify set up
+        cfg = {}
+    start = {"wells": cfg.get("well_id_start"), "sacrifices": cfg.get("sacrifice_no_start")}
     for kind, (model, num, _) in KINDS.items():
         rows = data.get(kind) or []
         excel = {r[num]: rn.order_key(r.get("shopify_order")) for r in rows if r.get(num)}
@@ -116,9 +126,17 @@ def plan(db: Session, data: dict) -> dict:
         movers = [r for r in rest if getattr(r, num) in excel or getattr(r, num) > top]
         keep = {getattr(r, num) for r in rest if r not in movers}
         nxt = max([top, *keep, 0]) + 1
-        # newer orders keep their order (and their number when they already follow the sheet); records pushed
-        # off a workbook number come after them
-        for r in sorted(movers, key=lambda r: (getattr(r, num) <= top, getattr(r, num))):
+        try:
+            nxt = max(nxt, int(start.get(kind) or 0))
+        except (TypeError, ValueError):
+            pass
+
+        def newer(r) -> bool:
+            return bool(cutoff and keys[r.id] and int(keys[r.id]) > cutoff)
+        # Shopify orders after the sheet come first, in order number order; then newer records keep their order
+        # (and their number when they already follow the sheet); records pushed off a workbook number come last
+        for r in sorted(movers, key=lambda r: (not newer(r), int(keys[r.id] or 0) if newer(r) else 0,
+                                               getattr(r, num) <= top, getattr(r, num))):
             target[r.id] = nxt
             nxt += 1
         moves = []

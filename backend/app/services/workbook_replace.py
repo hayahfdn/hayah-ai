@@ -200,7 +200,8 @@ def replace_all(db: Session, data: dict, *, actor: User, file: str) -> dict:
     fin.ensure_workbook_defaults(db)
     # 0. every well / sacrifice / سقيا moves to the number the workbook gives it (Hayah, 13 Dec 2026)
     from app.services import workbook_align as align
-    numbering = align.plan(db, data)
+    cutoff = align.sheet_last_order(data)
+    numbering = align.plan(db, data, cutoff=cutoff)
     numbers = align.summary(numbering)
     old_images = align.apply(db, numbering, actor=actor)
 
@@ -213,7 +214,6 @@ def replace_all(db: Session, data: dict, *, actor: User, file: str) -> dict:
     w_work, s_work = attached_work(db, wells, sacs)
     # Shopify orders newer than the sheet's last Shopify order (Hayah, 18 Dec 2026: sheet up to #1639, Shopify
     # from #1640 on) are not in the sheet yet: they stay as they came from Shopify.
-    cutoff = align.sheet_last_order(data)
 
     def newer(keys: dict, r) -> str | None:
         k = keys.get(r.id)

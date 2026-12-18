@@ -237,6 +237,27 @@ def test_shopify_orders_after_the_sheets_last_order_are_kept(system, db, tmp_pat
     assert len(rep["suqya"]["from_shopify"]) == 1
 
 
+def test_newer_shopify_wells_start_at_the_first_well_id_setting(system, db, tmp_path):
+    """Hayah, 18 Dec 2026: "add the next well from shopify as number 1630 and continue from there". With the
+    Shopify setting First Well ID = 1010, the Shopify wells after the sheet become 1010, 1011 in order number
+    order, and the next Shopify well continues after them."""
+    from app.models import Project
+    from app.services import projects as psvc, shopify, workbook_replace as wr
+    from app.services.workbook_xlsx import read_workbook
+    psvc.create_project(db, {"well_id": 1009, "customer_name": "Second", "shopify_order": "#1471"}, actor=None, source="shopify")
+    psvc.create_project(db, {"well_id": 1008, "customer_name": "First", "shopify_order": "#1470"}, actor=None, source="shopify")
+    psvc.create_project(db, {"well_id": 1005, "customer_name": "Old, not in the sheet", "shopify_order": "#1440"},
+                        actor=None, source="shopify")
+    shopify.save_config(db, {"well_id_start": 1010}, None)
+    db.commit()
+    _book(tmp_path / "b.xlsx")
+    rep = wr.replace_all(db, read_workbook(tmp_path / "b.xlsx"), actor=system["admin"], file="b.xlsx")
+    db.commit()
+    wells = {x.shopify_order: x.well_id for x in db.scalars(select(Project).where(Project.is_sample.is_(False)))}
+    assert wells["#1470"] == 1010 and wells["#1471"] == 1011 and "#1440" not in wells
+    assert shopify._next_well_id(db, shopify.config(db)) == 1012
+
+
 def test_move_onto_a_number_with_an_old_sheet_row_state(system, db, tmp_path):
     """Live 18 Dec 2026: a well moved onto a number whose Google Sheets row state was left from an older well
     (UniqueViolation on uq_sheet_row_state_tab_key). The stale state is dropped, the moved one is kept."""

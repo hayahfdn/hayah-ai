@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_db
-from app.deps import ADMINS, client_ip, get_current_user, require_roles
+from app.deps import ADMINS, client_ip, get_current_user, require_roles, sees_profit
 from app.models import User, utcnow
 from app.schemas import LoginIn, PasswordChange, TokenOut, UserCreate, UserOut, UserUpdate
 from app.security import (
@@ -118,6 +118,14 @@ def update_user(user_id: int, body: UserUpdate, request: Request, db: Session = 
             raise HTTPException(422, str(e))
         u.password_hash = hash_password(data.pop("password"))
         u.token_version += 1
+    if "can_see_profit" in data:
+        # Profit is for Ghazi and Hayah (18 Dec 2026): only someone who already sees it can pass it on or take it away.
+        if not sees_profit(admin):
+            raise HTTPException(403, "Only Ghazi or Hayah can change who sees profit")
+        if data["can_see_profit"] is None:
+            data.pop("can_see_profit")
+        elif u.id == admin.id and not data["can_see_profit"]:
+            raise HTTPException(422, "You cannot remove your own profit access")
     if u.id == admin.id and (data.get("role") not in (None, admin.role) or data.get("is_active") is False):
         raise HTTPException(422, "You cannot remove your own admin access")
     for k, v in data.items():

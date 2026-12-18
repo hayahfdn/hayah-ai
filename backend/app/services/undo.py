@@ -18,6 +18,7 @@ from app.models import (
 )
 from app.services import finance as fin, projects as psvc
 from app.services.audit import audit, jsonable, snapshot
+from app.deps import sees_money
 
 UNDOABLE = {"project.update", "sacrifice.update", "transaction.update", "transaction.create"}
 SKIP = {"version", "updated_at", "created_at", "id"}
@@ -72,7 +73,7 @@ def recent(db: Session, user: User, *, mine_only: bool, limit: int = 50) -> list
     out = []
     for r in db.scalars(q):
         changed = sorted(_fields(r)) if r.action != "transaction.create" else []
-        if user.role not in MANAGER_ROLES and "cost" in changed:
+        if not sees_money(user) and "cost" in changed:
             continue
         out.append({"id": r.id, "at": r.at, "action": r.action, "label": LABELS[r.action], "entity_type": r.entity_type,
                     "entity_id": r.entity_id, "by": r.actor_label, "fields": changed,

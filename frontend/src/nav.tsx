@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { NavData } from "./api";
-import { EDITORS, MANAGERS, useAuth } from "./App";
+import { EDITORS, MANAGERS, seesProfit, useAuth } from "./App";
 import { useI18n } from "./i18n";
 import { COUNTRY_AR, PARTNERS } from "./i18n-ui";
 import { useApi } from "./ui";
@@ -47,16 +47,17 @@ export function useIsMobile(width = 760) {
   return m;
 }
 
-/** Where a month / contractor / partner page lives for this person (managers see the finance workbook). */
+/** Where a month / contractor / partner page lives for this person. The finance workbook (/book) is for the
+ *  people who see money: Ghazi and Hayah (18 Dec 2026); everyone else, other managers too, gets the team pages. */
 export function useLinks() {
-  const { can } = useAuth();
-  const manager = can(...MANAGERS);
+  const { user } = useAuth();
+  const money = seesProfit(user);
   return useMemo(() => ({
-    wells: (m: string) => (manager ? `/book/wells/${m}` : `/wells/${m}`),
-    sac: (m: string) => (manager ? `/book/sac/${m}` : `/sacrifices/${m}`),
-    con: (code: string) => (manager ? `/book/con/${code}` : `/contractor/${code}`),
+    wells: (m: string) => (money ? `/book/wells/${m}` : `/wells/${m}`),
+    sac: (m: string) => (money ? `/book/sac/${m}` : `/sacrifices/${m}`),
+    con: (code: string) => (money ? `/book/con/${code}` : `/contractor/${code}`),
     acc: (code: string) => `/book/acc/${code}`,
-  }), [manager]);
+  }), [money]);
 }
 
 type Item = { key: string; label: string; to: string; color?: string | null; hint?: string };
@@ -119,7 +120,7 @@ export function SideNav({ counts }: { counts: Record<string, number> }) {
       {nav && can(...EDITORS) && <NavPicker title={t("nav_sacrifices")} icon={I.Sheep} items={months(nav.sacrifices, L.sac)} defaultKey={cur} />}
       {can(...EDITORS) && link("/suqya", "nav_suqya", I.GlassWater)}
       {can(...EDITORS) && link("/shopify-orders", "nav_shop_orders", I.ShoppingBag)}
-      {manager && <>
+      {seesProfit(user) && <>
         <div className="nav-sec">{t("nav_sec_book")}</div>
         {link("/book", "tab_summary", I.ChartColumn)}
         {(nav?.banks || []).map((b) => <NavLink key={b.code} to={L.acc(b.code)}><span className="nav-l"><Ico i={b.code === "WISE" ? I.Landmark : I.Wallet} />{b.code === "WISE" ? "Wise" : b.name}</span></NavLink>)}
@@ -128,7 +129,7 @@ export function SideNav({ counts }: { counts: Record<string, number> }) {
         <div className="nav-sec">{t("nav_sec_contractors")}</div>
         {byCountry.map(([country, items]) => <NavPicker key={country} title={countryLabel(country, lang)} icon={I.MapPin} items={items} />)}
       </>}
-      {manager && partners.length > 0 && <NavPicker title={t("nav_people")} icon={I.Users} items={partners} />}
+      {seesProfit(user) && partners.length > 0 && <NavPicker title={t("nav_people")} icon={I.Users} items={partners} />}
       {can(...EDITORS) && <>
         <div className="nav-sec">{t("nav_sec_flow")}</div>
         {link("/tasks", "nav_tasks", I.ListTodo, counts.tasks_mine, true)}
@@ -153,11 +154,11 @@ export function SideNav({ counts }: { counts: Record<string, number> }) {
 /** Phone only: the pages people open most, one tap away. */
 export function BottomBar({ onMenu }: { onMenu: () => void }) {
   const { t } = useI18n();
-  const { can, counts } = useAuth();
+  const { can, counts, user } = useAuth();
   const nav = useNav();
   const L = useLinks();
   const cur = nav?.current || thisMonth();
-  const manager = can(...MANAGERS);
+  const manager = seesProfit(user);  // workbook pages: Ghazi and Hayah; others use the team pages
   const loc = useLocation();
   const plaques = (counts.pl_confirm || 0) + (counts.pl_ready || 0) + (counts.vid_ready || 0) + (counts.wa_unread || 0);
   const on = (prefix: string) => (loc.pathname.startsWith(prefix) ? "active" : "");

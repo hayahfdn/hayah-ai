@@ -17,8 +17,22 @@ PROJECT_CREATORS = {Role.super_admin, Role.operations_manager, Role.staff}
 # Who may give a well, sacrifice or suqya order another number (Hayah, 17 Dec 2026: editable everywhere,
 # by managers and employees; every change is audited and can be undone). Contractors and maintenance never.
 NUMBER_EDITORS = PROJECT_CREATORS
-# Only these roles may see or change costs, profit, ads, accounts and other money-out details.
-FINANCE_VIEWERS = MANAGERS
+# Managers run the operations. Money (cost, profit, the finance workbook, Wise) is narrower since 18 Dec 2026:
+# only the people with users.can_see_profit (Ghazi and Hayah). Use sees_money(user), never a role check.
+
+
+def sees_profit(user: User) -> bool:
+    """Profit (the profit columns, the Financial Summary, profit talk in the help assistant) is for the people
+    Hayah named: Ghazi and Hayah (18 Dec 2026). Other managers still see costs. The switch is per person
+    (users.can_see_profit) and only someone who already sees profit can give it to another person.
+    Other managers see the selling price only, like employees."""
+    return bool(user and user.is_active and user.can_see_profit and user.role in MANAGERS)
+
+
+# Hayah chose (18 Dec 2026): cost is hidden from other managers too, like from employees.
+sees_money = sees_profit
+
+
 MAINTENANCE_WRITERS = {Role.super_admin, Role.operations_manager, Role.maintenance}
 
 
@@ -50,3 +64,9 @@ def require_roles(*roles: Role | set):
 
 def client_ip(request: Request) -> str | None:
     return request.client.host if request.client else None
+
+
+def require_profit_viewer(user: User = Depends(get_current_user)) -> User:
+    if not sees_profit(user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Cost, profit and money pages are for Ghazi and Hayah only")
+    return user

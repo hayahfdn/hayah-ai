@@ -3,7 +3,7 @@ from tests.conftest import login
 
 
 def test_staff_sees_sale_price_but_not_cost(client, seeded):
-    mgr, staff = login(client, "manager@hayah.local"), login(client, "staff@hayah.local")
+    mgr, staff = login(client, "admin@hayah.local"), login(client, "staff@hayah.local")  # admin = Ghazi/Hayah stand-in
     assert client.patch("/api/projects/9001", headers=mgr, json={"cost": "123.00"}).status_code == 200
     for who in ("staff@hayah.local", "viewer@hayah.local", "maint@hayah.local"):
         h = login(client, who)
@@ -35,7 +35,7 @@ def test_staff_blocked_from_finance(client, seeded):
 
 def test_staff_sees_sacrifices_without_cost(client, seeded):
     """Employees (موظف) see and add sacrifices with every detail and the selling price, never cost or profit."""
-    mgr, staff = login(client, "manager@hayah.local"), login(client, "staff@hayah.local")
+    mgr, staff = login(client, "admin@hayah.local"), login(client, "staff@hayah.local")  # admin = Ghazi/Hayah stand-in
     sac = client.get("/api/sacrifices", headers=mgr).json()
     assert sac and any(s["cost"] is not None for s in sac)
     no = next(s["sacrifice_no"] for s in sac if s["cost"] is not None)

@@ -1,6 +1,13 @@
+import pytest
 from datetime import date
 
 from tests.conftest import login
+
+
+@pytest.fixture
+def manager(client, seeded):
+    """Money pages are for Ghazi and Hayah only (18 Dec 2026): the demo super admin stands in for them."""
+    return login(client, "admin@hayah.local")
 
 
 def test_workbook_tabs_have_requested_pages(client, manager):
@@ -40,7 +47,8 @@ def test_partner_and_bank_balances(client, manager):
     assert wise["transactions"][-1]["balance"] == ins - outs  # running balance column
 
 
-def test_summary_numbers_add_up(client, manager):
+def test_summary_numbers_add_up(client, admin):
+    manager = admin  # the Financial Summary is profit: only Ghazi and Hayah (demo: the super admin)
     s = client.get("/api/finance/summary", headers=manager).json()
     h = s["headline"]
     assert h["wells"] == 12 and h["sacrifices"] == 14

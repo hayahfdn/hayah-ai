@@ -129,6 +129,8 @@ class User(Base):
     ui_zoom: Mapped[int | None] = mapped_column(SmallInteger)  # interface zoom in %, per person (80-150)
     phone: Mapped[str | None] = mapped_column(String(40))  # used to match WhatsApp senders
     contractor_id: Mapped[int | None] = mapped_column(ForeignKey("contractors.id"))
+    # Hayah, 18 Dec 2026: profit is for Ghazi and Hayah only, not every manager. See deps.sees_profit.
+    can_see_profit: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     token_version: Mapped[int] = mapped_column(Integer, default=0)  # bump to revoke sessions
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

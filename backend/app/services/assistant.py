@@ -35,6 +35,7 @@ from app.services import finance as fin, projects as psvc
 from app.services.audit import audit, jsonable, snapshot
 from app.services.settings_store import get_setting
 from app.services.usage import month_ai_cost
+from app.deps import sees_money
 
 WELL_FIELDS = [f for f in ProjectUpdate.model_fields if f != "expected_version"]
 SAC_FIELDS = [f for f in SacrificeUpdate.model_fields if f != "expected_version"]
@@ -114,12 +115,16 @@ def _context_rows(db: Session, page: dict | None) -> str:
     """A small slice of the rows the user is looking at, so 'the Ahmed well' can be resolved.
     Phone numbers are never sent."""
     page = page or {}
+    money = not page.get("_no_money")  # cost and money rows only for Ghazi and Hayah (18 Dec 2026)
     rows: list[dict] = []
     if page.get("month") and page.get("kind") == "sacrifices":
         for s in fin.list_sacrifices(db, month=page["month"])[:200]:
             rows.append({"sacrifice_no": s.sacrifice_no, "donor": s.donor_name, "animal": s.animal_type,
-                         "contractor": s.contractor.code if s.contractor else None, "cost": s.cost, "sale_price": s.sale_price})
+                         "contractor": s.contractor.code if s.contractor else None, "sale_price": s.sale_price}
+                        | ({"cost": s.cost} if money else {}))
     elif page.get("account"):
+        if not money:
+            return "[]"
         a = db.scalar(select(FinanceAccount).where(func.upper(FinanceAccount.code) == str(page["account"]).upper()))
         if a:
             for t in fin.list_transactions(db, account_id=a.id)[-150:]:
@@ -134,7 +139,7 @@ def _context_rows(db: Session, page: dict | None) -> str:
         for p in db.scalars(q.order_by(Project.well_id.desc()).limit(200)):
             rows.append({"well_id": p.well_id, "customer": p.customer_name, "country": p.country, "type": p.well_type,
                          "contractor": p.contractor.code if p.contractor else None, "status": p.construction_status,
-                         "cost": p.cost, "sale": p.sale_amount})
+                         "sale": p.sale_amount} | ({"cost": p.cost} if money else {}))
     return json.dumps(jsonable(rows), ensure_ascii=False)
 
 
@@ -255,6 +260,8 @@ def check_operation(db: Session, op: dict, prompt: str, user: User) -> dict:
         if kind not in OPS:
             raise ValueError("Unknown operation")
         f = _resolve_refs(db, row["fields"])
+        if not sees_money(user) and ("cost" in f or kind in ("add_transaction", "update_transaction", "void_transaction")):
+            raise ValueError("Cost and money rows are for Ghazi and Hayah only")
         if kind in ("update_well", "create_well"):
             if not target.isdigit():
                 raise ValueError("A Well ID is needed")
@@ -333,6 +340,8 @@ def check_operation(db: Session, op: dict, prompt: str, user: User) -> dict:
 
 def plan(db: Session, prompt: str, page: dict | None, user: User) -> dict:
     check_available(db)
+    if not sees_money(user):
+        page = dict(page or {}) | {"_no_money": True}
     raw, usage = _call_model(db, prompt, page)
     cost = _record_usage(db, usage, ref=user.email)
     audit(db, "assistant.plan", "assistant", None, actor=user, after={"prompt": prompt, "page": page, "plan": raw})

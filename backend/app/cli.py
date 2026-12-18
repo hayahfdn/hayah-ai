@@ -53,7 +53,8 @@ def create_admin(email: str, name: str, password: str | None = None):
         if db.scalar(select(User).where(User.email == email.lower())):
             print("User already exists")
             return
-        db.add(User(email=email.lower(), full_name=name, role=Role.super_admin, password_hash=hash_password(password)))
+        db.add(User(email=email.lower(), full_name=name, role=Role.super_admin, password_hash=hash_password(password),
+                    can_see_profit=db.scalar(select(User.id).limit(1)) is None))  # only the very first login (the owner) sees profit
         db.commit()
         print(f"Super admin {email} created")
 
@@ -79,7 +80,8 @@ def seed_demo(with_media: bool = True):
             u = db.scalar(select(User).where(User.email == email))
             if not u:
                 u = User(email=email, full_name=name, role=role, password_hash=hash_password(DEMO_PASSWORD), phone=phone,
-                         contractor_id=contractors[ccode].id if ccode else None, preferred_lang="ar")
+                         contractor_id=contractors[ccode].id if ccode else None, preferred_lang="ar",
+                         can_see_profit=email == "admin@hayah.local")  # the demo stand-in for Hayah/Ghazi
                 db.add(u)
                 db.flush()
             by_email[email] = u

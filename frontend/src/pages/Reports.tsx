@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { download } from "../api";
-import { MANAGERS, useAuth } from "../App";
+import { seesProfit, useAuth } from "../App";
 import { useI18n } from "../i18n";
 import { Bars, ErrorBox, useApi } from "../ui";
 import ShopifySales from "./ShopifySales";
@@ -8,8 +8,8 @@ import { wellTypeLabel } from "../wellTypes";
 
 export default function Reports() {
   const { t, st, num, money } = useI18n();
-  const { can } = useAuth();
-  const showCost = can(...MANAGERS);
+  const { can, user } = useAuth();
+  const showCost = seesProfit(user);  // cost: Ghazi and Hayah only
   const today = new Date().toISOString().slice(0, 10);
   const yearAgo = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
   const [range, setRange] = useState({ start: yearAgo, end: today });
@@ -20,7 +20,7 @@ export default function Reports() {
         <div className="toolbar" style={{ margin: 0 }}>
           <input type="date" value={range.start} onChange={(e) => setRange({ ...range, start: e.target.value })} />
           <input type="date" value={range.end} onChange={(e) => setRange({ ...range, end: e.target.value })} />
-          {can(...MANAGERS) && <button onClick={() => download("/api/projects/export.csv", "hayah-projects.csv")}>{t("export_csv")}</button>}
+          {showCost && <button onClick={() => download("/api/projects/export.csv", "hayah-projects.csv")}>{t("export_csv")}</button>}
         </div></div>
       <ErrorBox error={error} />
       {data && <div className="grid two">

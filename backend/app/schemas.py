@@ -47,6 +47,7 @@ class UserOut(ORM):
     contractor_id: int | None
     last_login_at: datetime | None
     ui_zoom: int | None = None
+    can_see_profit: bool = False
 
 
 class UserCreate(BaseModel):
@@ -67,6 +68,7 @@ class UserUpdate(BaseModel):
     phone: str | None = PHONE
     contractor_id: int | None = None
     password: str | None = Field(default=None, min_length=10, max_length=200)
+    can_see_profit: bool | None = None
 
 
 class PasswordChange(BaseModel):

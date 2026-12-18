@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_db
-from app.deps import ADMINS, ALL_ROLES, MANAGERS, PROJECT_CREATORS, get_current_user, require_roles
+from app.deps import ADMINS, ALL_ROLES, MANAGERS, PROJECT_CREATORS, get_current_user, require_roles, sees_money
 from app.integrations.drive import get_drive_client
 from app.models import (
     ApprovalStatus, AuditLog, ConstructionStatus, Contractor, DeliveryConfirmation, DeliveryStatus, Job, JobStatus,
@@ -143,7 +143,7 @@ def report(start: date | None = None, end: date | None = None, db: Session = Dep
             "by_well_type": [{"well_type": t or "—", "count": n} for t, n in by_type],
             "by_sales_source": [{"source": g, "count": n, "amount": float(a)} for g, n, a in by_source],
             "by_payment_status": [{"status": s.value, "count": n, "amount": float(a)} for s, n, a in by_payment],
-            "maintenance_by_problem": [{"problem_type": p, "count": n, "cost": float(c) if user.role in MANAGERS else None}
+            "maintenance_by_problem": [{"problem_type": p, "count": n, "cost": float(c) if sees_money(user) else None}
                                        for p, n, c in maint]}
 
 

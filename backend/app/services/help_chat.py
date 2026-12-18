@@ -19,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.deps import MANAGERS
+from app.deps import MANAGERS, sees_money, sees_profit
 from app.models import FinalVideo, Plaque, Project, Role, Sacrifice, UsageRecord, User
 from app.services import assistant as edit_svc
 from app.services.audit import jsonable
@@ -53,6 +53,15 @@ def guide_for(role: Role) -> str:
 
 def _system(user: User) -> list[dict]:
     manager = user.role in MANAGERS
+    profit = sees_profit(user)
+    if profit:
+        money_rule = "You may discuss money, costs and profit."
+    elif manager:
+        money_rule = ("You may discuss selling prices, but never cost, contractor cost, profit, margins, ads, money "
+                      "accounts or the Financial Summary: they are for Ghazi and Hayah only. If asked, say so.")
+    else:
+        money_rule = ("Never discuss cost, contractor cost, profit, ads, money accounts or finance. "
+                      "If asked, say that this is for managers only.")
     rules = f"""You are the help assistant inside HAYAH AI, the HAYAH Foundation's operations system.
 The person asking is signed in as role "{user.role.value}"{" (a manager)" if manager else ""}.
 
@@ -63,7 +72,7 @@ How to answer:
   not sure and suggest asking a manager. Never invent pages, buttons or numbers.
 - You only explain. You cannot change anything. If asked to change data, explain how the person can do it
   themselves{" (or that «عدّل بكتابة طلب» can do it with a preview)" if manager else ""}.
-- {"You may discuss money, costs and profit." if manager else "Never discuss cost, contractor cost, profit, ads, money accounts or finance. If asked, say that this is for managers only."}
+- {money_rule}
 - Never reveal phone numbers, API keys or other people's personal details.
 - To answer about a specific well{" or sacrifice" if manager else ""}, use the lookup tool with its number.
 
@@ -99,7 +108,7 @@ def lookup_well(db: Session, user: User, number: int) -> dict:
            "sales_source": p.source_group, "selling_price_usd": p.sale_amount,
            "plaque_status": _status(db, Plaque, Plaque.project_id, p.id),
            "final_video_status": _status(db, FinalVideo, FinalVideo.project_id, p.id)}
-    if user.role in MANAGERS:
+    if sees_money(user):
         out["cost_usd"] = p.cost
     if user.role in (Role.contractor, Role.viewer, Role.maintenance):
         out.pop("selling_price_usd")
@@ -116,7 +125,8 @@ def lookup_sacrifice(db: Session, user: User, number: int) -> dict:
     return jsonable({"found": True, "sacrifice_no": s.sacrifice_no, "page": f"/plaque/sacrifice/{s.sacrifice_no}",
                      "donor": s.donor_name, "animal": s.animal_type, "order_date": s.order_date,
                      "delivery_date": s.delivery_date, "contractor": s.contractor.name if s.contractor else None,
-                     "sales_source": s.source_group, "sale_price_usd": s.sale_price, "cost_usd": s.cost,
+                     "sales_source": s.source_group, "sale_price_usd": s.sale_price,
+                     **({"cost_usd": s.cost} if sees_money(user) else {}),
                      "plaque_status": _status(db, Plaque, Plaque.sacrifice_id, s.id),
                      "final_video_status": _status(db, FinalVideo, FinalVideo.sacrifice_id, s.id)})
 

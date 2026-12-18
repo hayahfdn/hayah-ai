@@ -5,8 +5,9 @@
 //   /book/con/PAK1        a contractor: its wells, sacrifices and payments
 //   /book/wells/2026-11   that month's wells
 //   /book/sac/2026-11     that month's sacrifices
-import { useNavigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { Account, Contractor, Tx } from "../api";
+import { seesProfit, useAuth } from "../App";
 import { useI18n } from "../i18n";
 import { PARTNERS } from "../i18n-ui";
 import { countryLabel, monthLabel, MonthSwitcher, useNav } from "../nav";
@@ -24,7 +25,9 @@ export default function Workbook() {
   const go = useNavigate();
   const { kind, id } = useParams();
   const nav = useNav();
-  const accounts = useApi<Account[]>("/api/finance/accounts");
+  const { user } = useAuth();
+  const money = seesProfit(user);  // the workbook is money: Ghazi and Hayah only (18 Dec 2026)
+  const accounts = useApi<Account[]>(money ? "/api/finance/accounts" : null);
   useDataReload(accounts.reload);
   const open = (key: string) => go(key === "summary" ? "/book" : `/book/${key}`);
   const con = kind === "con" ? nav?.contractors.find((c) => c.code === id) : undefined;
@@ -36,6 +39,14 @@ export default function Workbook() {
   else if (kind === "sac" && id) { over = t("nav_sacrifices"); title = monthLabel(id, lang); }
   else if (kind === "con" && id) { over = `${t("contractor_page")}${con?.country ? " · " + countryLabel(con.country, lang) : ""}`; title = con?.name || id; }
   else if (kind === "acc" && id) { over = partner ? t("nav_people") : t("account"); title = partner ? (lang === "ar" ? partner.ar : partner.en) : id === "WISE" ? "Wise" : acc?.name || id; }
+
+  if (!money) {
+    // an old link: other people use the team pages (/wells, /sacrifices, /contractor) without money
+    if (kind === "wells" && id) return <Navigate to={`/wells/${id}`} replace />;
+    if (kind === "sac" && id) return <Navigate to={`/sacrifices/${id}`} replace />;
+    if (kind === "con" && id) return <Navigate to={`/contractor/${id}`} replace />;
+    return <div className="card muted" style={{ margin: 16 }}>{t("profit_only")}</div>;
+  }
 
   return (
     <div className="book">

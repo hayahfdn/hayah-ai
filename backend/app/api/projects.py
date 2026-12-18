@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.deps import ALL_ROLES, FIELD_WRITERS, FINANCE_VIEWERS, MANAGERS, NUMBER_EDITORS, PROJECT_CREATORS, client_ip, require_roles
+from app.deps import ALL_ROLES, FIELD_WRITERS, MANAGERS, NUMBER_EDITORS, PROJECT_CREATORS, client_ip, require_profit_viewer, require_roles, sees_money
 from app.models import (
     DeliveryConfirmation, MaintenanceRecord, MediaAsset, Project, ProjectEvent, Role, User,
 )
@@ -29,7 +29,7 @@ router = APIRouter(prefix="/api/projects", tags=["projects"])
 def _out(p: Project, user: User) -> ProjectOut:
     """Costs are for managers only; everyone else gets the well without them."""
     o = ProjectOut.model_validate(p)
-    return o if user.role in FINANCE_VIEWERS else o.model_copy(update={"cost": None})
+    return o if sees_money(user) else o.model_copy(update={"cost": None})
 
 
 def _scope(user: User):
@@ -60,7 +60,7 @@ def resort(db: Session = Depends(get_db), user: User = Depends(require_roles(PRO
 
 
 @router.get("/export.csv")
-def export_csv(db: Session = Depends(get_db), _: User = Depends(require_roles(MANAGERS))):
+def export_csv(db: Session = Depends(get_db), _: User = Depends(require_profit_viewer)):  # has costs
     buf = io.StringIO()
     buf.write("﻿")  # Excel-friendly UTF-8 for Arabic
     w = csv.writer(buf)
@@ -131,7 +131,7 @@ def history(well_id: int, db: Session = Depends(get_db), user: User = Depends(re
     maint = db.scalars(select(MaintenanceRecord).where(MaintenanceRecord.project_id.in_(ids)).order_by(MaintenanceRecord.date.desc())).unique()
     deliveries = db.scalars(select(DeliveryConfirmation).where(DeliveryConfirmation.project_id.in_(ids)).order_by(DeliveryConfirmation.created_at.desc()))
     ev_out = [EventOut.model_validate(e).model_dump(mode="json") for e in events]
-    if user.role not in FINANCE_VIEWERS:
+    if not sees_money(user):
         ev_out = [r for r in map(svc.redact_event, ev_out) if r]
     return {"events": ev_out,
             "media": [MediaOut.model_validate(m).model_copy(update={"well_id": p.well_id}) for m in media],

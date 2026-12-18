@@ -48,6 +48,9 @@ export const MANAGERS = ["super_admin", "operations_manager"];
 export const EDITORS = [...MANAGERS, "staff"];
 // Can give a well, sacrifice or suqya order another number (Hayah, 17 Dec 2026). Same list on the server (NUMBER_EDITORS).
 export const NUMBER_EDITORS = EDITORS;
+// Profit (profit columns, Financial Summary) is for Ghazi and Hayah only (18 Dec 2026). The server decides
+// (users.can_see_profit); other managers still see costs.
+export const seesProfit = (u: User | null | undefined) => !!u?.can_see_profit && MANAGERS.includes(u.role);
 
 function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const { t, lang, setLang } = useI18n();

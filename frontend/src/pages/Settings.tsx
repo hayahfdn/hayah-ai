@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, User } from "../api";
-import { useAuth } from "../App";
+import { MANAGERS, seesProfit, useAuth } from "../App";
 import { useI18n } from "../i18n";
 import { Empty, ErrorBox, Field, Modal, Status, toast, useApi } from "../ui";
 import { SyncPill } from "./Dashboard";
@@ -16,11 +16,11 @@ import { wellTypeLabel } from "../wellTypes";
 
 export default function Settings() {
   const { t } = useI18n();
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const admin = can("super_admin");
   const [tab, setTab] = useState(() => (window.location.hash === "#contract" ? "ct_settings" : "integrations"));
   const manager = can("super_admin", "operations_manager");
-  const tabs = ["integrations", "shopify_tab", ...(manager ? ["ct_settings", "src_tab", "ren_tab", "wise_tab", "od_tab"] : []), "sync_conflicts", "ai_settings", "undo_tab", ...(admin ? ["was_tab", "users", "imp_tab"] : []), "jobs", "audit_log"];
+  const tabs = ["integrations", "shopify_tab", ...(manager ? ["ct_settings", "src_tab", "ren_tab", ...(seesProfit(user) ? ["wise_tab"] : []), "od_tab"] : []), "sync_conflicts", "ai_settings", "undo_tab", ...(admin ? ["was_tab", "users", "imp_tab"] : []), "jobs", "audit_log"];
   return (
     <>
       <div className="topbar"><h1>{t("nav_settings")}</h1></div>
@@ -183,14 +183,20 @@ function Users() {
   const { t, fmtDate } = useI18n();
   const { data, error, reload } = useApi<User[]>("/api/users");
   const [creating, setCreating] = useState(false);
+  const { user: me } = useAuth();
+  const canGiveProfit = seesProfit(me);  // only Ghazi and Hayah can say who else sees profit
+  const setProfit = async (u: User) => { try { await api(`/api/users/${u.id}`, { method: "PATCH", body: { can_see_profit: !u.can_see_profit } }); reload(); } catch (e: any) { toast(e.message); } };
   const toggle = async (u: User) => { try { await api(`/api/users/${u.id}`, { method: "PATCH", body: { is_active: !u.is_active } }); reload(); } catch (e: any) { toast(e.message); } };
   return <><div className="toolbar"><button className="primary" onClick={() => setCreating(true)}>+ {t("new_user")}</button></div>
     <TeamOwners />
     <ErrorBox error={error} /><div className="table-wrap"><table>
-      <thead><tr><th>{t("name")}</th><th>{t("email")}</th><th>{t("role")}</th><th>{t("phone")}</th><th>{t("active")}</th><th>{t("last_sync")}</th><th></th></tr></thead>
+      <thead><tr><th>{t("name")}</th><th>{t("email")}</th><th>{t("role")}</th><th>{t("phone")}</th><th>{t("active")}</th><th title={t("sees_profit_help")}>{t("sees_profit")}</th><th>{t("last_sync")}</th><th></th></tr></thead>
       <tbody>{data?.map((u) => <tr key={u.id}><td>{u.full_name}</td><td>{u.email}</td><td>{t("role_" + u.role)}</td>
         <td dir="ltr">{u.phone || "—"}</td>
-        <td>{u.is_active ? "✓" : "—"}</td><td className="muted">{fmtDate(u.last_login_at)}</td><td><button className="sm" onClick={() => toggle(u)}>{u.is_active ? "Disable" : "Enable"}</button></td></tr>)}</tbody>
+        <td>{u.is_active ? "✓" : "—"}</td>
+        <td>{MANAGERS.includes(u.role) ? (canGiveProfit && u.id !== me.id
+          ? <label className="tk-inline"><input type="checkbox" checked={!!u.can_see_profit} onChange={() => setProfit(u)} /> {u.can_see_profit ? "✓" : ""}</label>
+          : (u.can_see_profit ? "✓" : "—")) : "—"}</td><td className="muted">{fmtDate(u.last_login_at)}</td><td><button className="sm" onClick={() => toggle(u)}>{u.is_active ? "Disable" : "Enable"}</button></td></tr>)}</tbody>
     </table></div>{creating && <NewUser onClose={() => setCreating(false)} onSaved={() => { setCreating(false); reload(); }} />}</>;
 }
 

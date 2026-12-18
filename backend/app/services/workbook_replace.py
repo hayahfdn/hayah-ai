@@ -395,7 +395,7 @@ def _delete(db: Session, wells: list[Project], sacs: list[Sacrifice], txs: list[
     pl_ids = list(db.scalars(select(Plaque.id).where(or_(Plaque.project_id.in_(pids or [-1]),
                                                           Plaque.sacrifice_id.in_([x.id for x in sacs] or [-1])))))
     if pl_ids:
-        db.execute(update(Plaque).where(Plaque.id.in_(pl_ids)).values(current_version_id=None))
+        db.execute(update(Plaque).where(Plaque.id.in_(pl_ids)).values(current_version_id=None, approved_version_id=None))
         db.execute(delete(PlaqueVersion).where(PlaqueVersion.plaque_id.in_(pl_ids)))
         db.execute(delete(Plaque).where(Plaque.id.in_(pl_ids)).execution_options(synchronize_session=False))
     if pids:

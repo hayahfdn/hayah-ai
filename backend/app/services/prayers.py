@@ -22,6 +22,7 @@ _RULES: list[tuple[str, str, bool]] = [
     (rf"^(أبو|ابو|السيد|الحاج|الأخ|الاخ|الدكتور|المهندس|الطفل|المولود|الشيخ) |{_M}", "living_m", True),
 ]
 _TASHKEEL = re.compile(r"[ً-ْ]")
+ANON_RE = re.compile(r"^فاعل[ةه]?\s+(ال)?خير")  # «فاعل خير»: an anonymous donor
 
 # gender: male | female | group | None ; state: living | deceased | None
 FACTS = {

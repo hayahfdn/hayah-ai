@@ -116,11 +116,12 @@ def test_sacrifice_plaque_flow_and_sample_or_import_get_no_draft(client, seeded,
                                                          "customer_phone": "+962 0791234567"})
     assert r.status_code == 201 and r.json()["customer_phone_e164"] == "+962791234567"
     pl = client.get("/api/plaques/order/sacrifice/6001", headers=staff).json()
-    assert pl["kind"] == "sacrifice" and pl["anonymous"] and pl["missing"] == ["country"]
+    # Hayah (19 Dec 2026): a sacrifice is in Tanzania unless changed, so its country is never missing
+    assert pl["kind"] == "sacrifice" and pl["anonymous"] and pl["missing"] == []
     d = {"template": "sacrifice_portrait", "size": "digital", "name": "فاعل خير", "sacrifice_no": "6001"}
     r = client.post("/api/plaques/sacrifices/6001", headers=staff, data={"design": json.dumps(d, ensure_ascii=False), "approve": "true"},
                     files={"file": ("p.png", io.BytesIO(_tiny_png(77)), "image/png")})
-    assert r.status_code == 409  # country still missing: no approval with incomplete information
+    assert r.status_code == 409 and "لم تُرسَل" in r.json()["detail"]  # an employee approves only after sending it to the customer
     # seeded sample orders never get automatic drafts
     assert client.get("/api/plaques/order/well/9001", headers=staff).json() is None
     assert client.post("/api/plaques/order/well/9001", headers=staff).status_code == 201

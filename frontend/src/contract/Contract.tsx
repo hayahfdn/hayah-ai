@@ -12,7 +12,8 @@ import DesignerTabs from "../plaque/DesignerTabs";
 import { downloadBlob, saveToPhotos } from "../plaque/photos";
 import { isPhoneDevice, waLink, WaIcon } from "../plaque/flow";
 import * as I from "../icons";
-import { ContractData, ContractDesign, contractPdf, contractPng, defaultContract, drawContract, KH, KW, loadContractAssets } from "./render";
+import { ContractData, ContractDesign, contractPdf, contractPng, defaultContract, drawContract, KH, KW, loadContractAssets, updateWording } from "./render";
+import { amountInWords } from "./words";
 
 type Kind = "well" | "sacrifice";
 
@@ -56,7 +57,7 @@ export default function ContractPage() {
   const [photo, setPhoto] = useState<File | null>(null);
 
   const fill = (c: ContractData) => {
-    const full = { ...defaultContract(c), ...(c.design || {}) } as ContractDesign;
+    const full = { ...defaultContract(c), ...updateWording(c.design || {}) } as ContractDesign;
     if (!full.hayah_phone) full.hayah_phone = c.hayah_phone || "";  // Settings fills it once it is set
     setData(c); setD(full); setSavedJson(c.design ? JSON.stringify(full) : "");
   };
@@ -164,7 +165,8 @@ export default function ContractPage() {
           {FIELDS.map(([k, label, type]) => (
             <Field key={k} label={t(label)}>{type === "area"
               ? <textarea dir="rtl" rows={k === "terms" ? 5 : k === "delivery_note" ? 2 : 4} value={String(d[k] ?? "")} onChange={(e) => set(k, e.target.value)} />
-              : <input dir={type === "ltr" ? "ltr" : "rtl"} value={String(d[k] ?? "")} onChange={(e) => set(k, e.target.value)} />}</Field>))}
+              : <input dir={type === "ltr" ? "ltr" : "rtl"} value={String(d[k] ?? "")} onChange={(e) => set(k, e.target.value)}
+                placeholder={k === "amount_words" ? amountInWords(d.amount, d.currency) : undefined} />}</Field>))}
           <Field label={t("ct_f_font")}>
             <select value={d.names_font} onChange={(e) => set("names_font", e.target.value)} style={{ fontFamily: `'${d.names_font}'` }}>
               {FONTS.map((f) => <option key={f.family} value={f.family} style={{ fontFamily: `'${f.family}'` }}>{lang === "ar" ? `${f.ar} · ${f.en}` : `${f.en} · ${f.ar}`}</option>)}

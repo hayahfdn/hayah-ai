@@ -15,7 +15,7 @@ LEGACY = "كهربائي"  # discontinued: one old project only
 ALL = TYPES + [LEGACY]
 
 # Hayah (2026-12-17): the names shown everywhere for the four types. The database keeps the short keys above.
-LABELS = {"يدوي": "بئر بمضخة يدوي", "متوسط": "بئر كهربائي متوسط", "عميق": "بئر كهربائي كبير",
+LABELS = {"يدوي": "بئر بمضخة يدوية", "متوسط": "بئر كهربائي متوسط", "عميق": "بئر كهربائي كبير",
           "شمسي": "بئر بالطاقة الشمسية", LEGACY: "بئر سطحي كهربائي"}
 
 

@@ -94,7 +94,8 @@ def compute_missing(db: Session, plaque: Plaque, rec, name: str | None = None) -
         out.append("well_type")
     if isinstance(rec, Sacrifice) and not rec.animal_type:
         out.append("animal")
-    if not _country(db, rec) and not design_flag(db, plaque):
+    # Hayah (19 Dec 2026): a sacrifice is in Tanzania unless changed by hand, so it never misses its country.
+    if isinstance(rec, Project) and not _country(db, rec) and not design_flag(db, plaque):
         out.append("country")
     return out
 
@@ -170,7 +171,10 @@ def add_version(db: Session, rec, *, design: dict, actor: User | None, media_id:
     if kind in prayers.FACTS and sure is not False:
         g, st = prayers.FACTS[kind]
         pl.dua_kind = kind
-        pl.anonymous = kind in ("anon_m", "anon_f")
+        # Hayah (19 Dec 2026): the neutral prayer is one of the seven choices (and the one «فاعل خير» gets), so an
+        # employee who picks it has confirmed it: no gender or living/deceased is needed, like فاعل خير.
+        name = design.get("name") if isinstance(design.get("name"), str) else ""
+        pl.anonymous = kind in ("anon_m", "anon_f") or (kind == "neutral" and sure is True) or bool(prayers.ANON_RE.match(name.strip()))
         if g and st:
             pl.honoree_gender, pl.honoree_state = g, st
     pl.missing = compute_missing(db, pl, rec, design.get("name") if isinstance(design.get("name"), str) else None)

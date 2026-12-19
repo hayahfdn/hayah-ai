@@ -1200,3 +1200,22 @@ button.shop-no:hover, button.shop-no:focus-visible { background: #1f7a3d; color:
 .rp-last { background: var(--surface-2, #f4f2fb); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 0 0 10px; font-size: 14px; }
 .rp-done { background: #e8f7ee; border: 1px solid #36a269; color: #1d5e3a; border-radius: 12px; padding: 12px 16px; margin: 14px 0; }
 .rp-done h3 { margin: 0 0 6px; color: #1d5e3a; }
+/* ---- «send details» WhatsApp icon beside the plaque arrow (Hayah, 19 Dec 2026) ---- */
+.send-ico { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; min-height: 0; padding: 0;
+  margin-inline-start: 4px; border-radius: 6px; border: 0; color: #1a9449; background: #e3f5ea; vertical-align: middle; flex: none; cursor: pointer; }
+.send-ico svg { width: 15px; height: 15px; }
+.send-ico:hover:not(:disabled), .send-ico:focus-visible { background: #1faa53; color: #fff; outline: none; }
+.send-ico.ready { background: #1faa53; color: #fff; box-shadow: 0 0 0 3px rgba(31,170,83,.3); }
+.send-ico:disabled { opacity: .7; cursor: progress; }
+.send-ico.big, .open-ico.big { width: 30px; height: 30px; }
+.send-ico.big svg { width: 18px; height: 18px; }
+@media (max-width: 640px) { .send-ico { width: 32px; height: 32px; min-height: 32px; } .send-ico svg { width: 18px; height: 18px; } }
+.no-cell .send-ico { margin-inline-start: 0; }
+/* the important plaque fields side by side at the top (Hayah, 19 Dec 2026) */
+.tool-rows.key-fields { padding: 10px; margin-bottom: 10px; border-radius: 10px; background: var(--brand-soft); }
+.key-card { margin-bottom: 14px; }
+.key-card .key-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; align-items: start; }
+.key-card .key-grid .wide { grid-column: span 2; }
+@media (max-width: 640px) { .key-card .key-grid .wide { grid-column: auto; } }
+.key-card .suqya-form { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+@media (max-width: 640px) { .key-card .suqya-form { grid-template-columns: 1fr; } }

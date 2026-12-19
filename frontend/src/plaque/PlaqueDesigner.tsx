@@ -11,12 +11,15 @@ import {
   exportPdf, exportPng, fileToSmallDataUrl, flagArabic, FLAGS, GRIDS, IconKey, loadAssets, normIcon, MAIN_FLAG_COUNT, Occasion,
   OCCASIONS, SACRIFICE_DUA_KINDS, SacrificeDesign, sizeLabel, SIZES, SizeKey, WELL_DUA_KINDS, WELL_ICONS, WELL_TYPES, WellDesign,
   DUAS, Align, textStyle, Assets, imageBox, imageLibrary, LibraryImage, allFlags, MAX_EXTRA_FLAGS,
+  anonLine, isAnonName, normDesign, normDuaKind,
 } from "./render";
 import DesignerTabs from "./DesignerTabs";
 import { FONTS } from "./fonts";
 import * as I from "../icons";
 import { MissingList, PlaqueActions, PlaqueRow, PlaqueStatusBadge, PlaqueWhatsApp } from "./flow";
 import { wellTypeLabel } from "../wellTypes";
+import { draftKey as keyFor, newest } from "./latest";
+import SendDetails from "../SendDetails";
 
 type Kind = "well" | "sacrifice";
 interface Saved { id: string; created_at: string; actor_label: string; filename: string; design: Design; version?: number; approved?: boolean; media_id?: number | null; }
@@ -60,16 +63,40 @@ export default function PlaqueDesigner({ kind = "well" }: { kind?: Kind }) {
   const canvas = useRef<HTMLCanvasElement>(null);
 
   const fresh = (rec: any) => (kind === "well" ? defaultDesign(rec || undefined) : defaultSacrificeDesign(rec || undefined));
+  // Hayah (19 Dec 2026): the plaque stays as it was last changed. Every change is kept on this device straight away
+  // (until it is saved), and the designer opens with the newest of: that unsaved change, the latest saved version.
+  const draftKey = id ? keyFor(kind, id) : "";
+  const [restored, setRestored] = useState(false);
+  const ready = useRef(false);
+  const baseline = useRef("");  // the design as it came from the server: nothing to keep while it is unchanged
   // first=true fills the design from the order (or from its approved plaque); after a save the design stays as it is.
   // The order's plaque in the workflow (status, missing information); null when it has none yet.
   const loadFlow = () => api<PlaqueRow | null>(`/api/plaques/order/${kind}/${id}`).then((f) => { setFlow(f); return f; }).catch(() => { setFlow(null); return null; });
   // The design to start from: the approved plaque, else the employee's latest saved version,
   // else a fresh design from the order (an automatic draft holds only what the order says).
   const startFrom = (rec: any, list: Saved[], f: PlaqueRow | null) => {
-    const ok = list.find((x) => x.approved);
-    const latest = !ok && f?.design && !f.design.auto && f.design.template ? f.design : null;
-    setD((x) => ({ ...fresh(rec), ...(ok ? ok.design : latest || {}), size: x.size }) as Design);
+    const n = newest(kind, id!, f, list);
+    const server = n?.local ? newest(kind, id!, f, list, true) : n;
+    if (!n?.local) localStorage.removeItem(draftKey);
+    setRestored(!!n?.local);
+    setD((x) => {
+      const base = normDesign({ ...fresh(rec), ...(server?.design || {}), size: x.size }) as Design;
+      baseline.current = JSON.stringify(base);
+      return n?.local ? normDesign({ ...base, ...n.design }) as Design : base;
+    });
+    ready.current = true;
   };
+  useEffect(() => {
+    if (!ready.current || !draftKey) return;
+    const h = window.setTimeout(() => {
+      try {
+        if (JSON.stringify(d) === baseline.current) localStorage.removeItem(draftKey);
+        else localStorage.setItem(draftKey, JSON.stringify({ design: d, at: new Date().toISOString() }));
+      } catch { /* storage full or blocked */ }
+    }, 300);
+    return () => window.clearTimeout(h);
+  }, [d, draftKey]);
+  const dropLocal = () => { if (draftKey) localStorage.removeItem(draftKey); setRestored(false); };
   const load = (first = false) => {
     if (!id) return;
     if (kind === "well") {
@@ -86,7 +113,7 @@ export default function PlaqueDesigner({ kind = "well" }: { kind?: Kind }) {
     }
   };
   useEffect(() => {
-    setError(null); setRecord(null); setSaved([]); setFlow(undefined);
+    setError(null); setRecord(null); setSaved([]); setFlow(undefined); ready.current = false; setRestored(false);
     if (!id) setD(fresh(null)); else load(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, kind]);
@@ -143,7 +170,8 @@ export default function PlaqueDesigner({ kind = "well" }: { kind?: Kind }) {
   const set = (k: string, v: any) => setD((x) => ({ ...x, [k]: v }) as Design);
   const setDua = (k: DuaKind) => setD((x) => {
     const dt = duaText(k, x.template, x.name);
-    const short = x.template === "sacrifice_portrait" && (x as SacrificeDesign).occasion !== "sadaqa" ? x.short_dua : dt.short;
+    const anon = isAnonName(x.name) && anonLine(record?.shopify_order);
+    const short = anon || (x.template === "sacrifice_portrait" && (x as SacrificeDesign).occasion !== "sadaqa" ? x.short_dua : dt.short);
     return { ...x, dua_kind: k, dua_sure: true, short_dua: short, dua: dt.long } as Design;
   });
   // The country name under the sacrifice flags follows the flags (all of them, joined with «و»).
@@ -200,6 +228,7 @@ export default function PlaqueDesigner({ kind = "well" }: { kind?: Kind }) {
     form.append("approve", String(approve));
     if (kind === "well") form.append("replace", String(replace));
     await api(kind === "well" ? `/api/projects/${id}/plaques` : `/api/plaques/sacrifices/${id}`, { form });
+    baseline.current = JSON.stringify(d); dropLocal();  // saved: the server copy is now the latest
   };
   const { refreshCounts } = useAuth();
   const saveTo = () => run("save", async () => {
@@ -259,7 +288,7 @@ export default function PlaqueDesigner({ kind = "well" }: { kind?: Kind }) {
   );
   const duaSelect = (kinds: DuaKind[]) => (
     <Field label={t("pl_dua_kind")}>
-      <select value={d.dua_kind} onChange={(e) => setDua(e.target.value as DuaKind)}>
+      <select value={normDuaKind(d.dua_kind)} onChange={(e) => setDua(e.target.value as DuaKind)}>
         {kinds.map((k) => <option key={k} value={k}>{L(DUAS[k])}</option>)}
       </select>
     </Field>
@@ -270,7 +299,7 @@ export default function PlaqueDesigner({ kind = "well" }: { kind?: Kind }) {
       <div className="topbar">
         <div>
           {id && kind === "well" ? <Link to={`/projects/${id}`} className="muted">‹ {t("plaque_back")} {id}</Link> : <span className="muted">{t("nav_plaque")}</span>}
-          <h1>{kind === "well" ? t("pl_title") : t("pl_title_sac")}{id ? <> · <span className="mono">{id}</span></> : null}</h1>
+          <h1>{kind === "well" ? t("pl_title") : t("pl_title_sac")}{id ? <> · <span className="mono">{id}</span> <SendDetails kind={kind} no={id} big /></> : null}</h1>
         </div>
         <form style={{ display: "flex", gap: 8 }} onSubmit={(e) => { e.preventDefault(); if (pick.trim()) nav(`${base}/${pick.trim()}`); }}>
           <input type="number" placeholder={kind === "well" ? t("pl_open_well") : t("pl_open_sac")} value={pick} onChange={(e) => setPick(e.target.value)} style={{ width: 170 }} />
@@ -285,7 +314,10 @@ export default function PlaqueDesigner({ kind = "well" }: { kind?: Kind }) {
       <div className="card plaque-tools">
         <h2 style={{ marginBottom: 8 }}>{t("pl_tools")}</h2>
         {d.template === "hayah_square" ? <WellFields d={d} set={set} input={input} flagSelect={flagSelect} duaSelect={duaSelect(WELL_DUA_KINDS)} upload={upload} L={L} />
-          : <SacrificeFields d={d} setD={setD} set={set} input={input} flagSelect={flagSelect} duaSelect={duaSelect(SACRIFICE_DUA_KINDS)} upload={upload} L={L} />}
+          : <SacrificeFields d={d} setD={setD} set={set} input={input} flagSelect={flagSelect}
+            duaSelect={duaSelect(d.occasion.includes("aqiqa") ? SACRIFICE_DUA_KINDS : WELL_DUA_KINDS)} upload={upload} L={L} />}
+        {restored && <p className="muted pl-restored" style={{ fontSize: 12.5, margin: "8px 0 0" }}>↺ {t("pl_restored")}{" "}
+          <button type="button" className="link-btn" onClick={() => { dropLocal(); load(true); }}>{t("pl_restored_drop")}</button></p>}
         {d.dua_sure === false && <div className="error" role="alert" style={{ marginTop: 12 }}>{t("pl_dua_unsure")}</div>}
         <div className="tool-rows">
           <div className="field full"><label>{t("pl_dua")}</label>
@@ -349,7 +381,7 @@ export default function PlaqueDesigner({ kind = "well" }: { kind?: Kind }) {
                 <span className="muted">{s.version ? <b className="ver">{t("plaque_version")} {s.version}</b> : null} {fmtDate(s.created_at)} {new Date(s.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
                 <span>{s.approved && <span className="badge ok">✓ {t("plaque_approved")}</span>} <bdi className="mono" dir="ltr">{s.filename}</bdi> · {s.actor_label}
                   <span className="row-actions">
-                    <button className="sm" onClick={() => { setD({ ...fresh(record), ...s.design } as Design); window.scrollTo({ top: 0, behavior: "smooth" }); }}>{t("pl_load")}</button>
+                    <button className="sm" onClick={() => { setD(normDesign({ ...fresh(record), ...s.design }) as Design); window.scrollTo({ top: 0, behavior: "smooth" }); }}>{t("pl_load")}</button>
                     {kind === "well" && s.media_id && <button className="sm" onClick={() => setViewing(s)}>{t("plaque_view")}</button>}
                     {kind === "well" && !s.approved && can(...EDITORS) && <button className="sm" disabled={!!busy} onClick={() => approveVersion(s)}>✓ {t("plaque_approve_this")}</button>}
                   </span></span></li>))}</ul>
@@ -424,20 +456,20 @@ type FieldProps = {
 
 function WellFields({ d, set, input, flagSelect, duaSelect, upload }: FieldProps & { d: WellDesign }) {
   const { t } = useI18n();
-  // Hayah's order (20 Nov 2026): flag, project number, well type, date, name, prayer form, prayer text.
+  // Hayah (19 Dec 2026): the important fields first and side by side: name, project number, prayer, flag.
   return <>
-    <div className="tool-rows">
-      {flagSelect}
-      <div className="field upload-field"><label>&nbsp;</label><UploadBtn label={t("pl_flag_upload")} onFile={(f) => upload(f, "flag")} /></div>
+    <div className="tool-rows key-fields">
+      <div className="field wide"><label>{t("pl_name")}</label><MultiLine value={d.name} onChange={(v) => set("name", v)} /></div>
       <Field label={t("pl_project_no")}>{input("well_id", d.well_id, "ltr")}</Field>
+      {duaSelect}
+      <div className="field wide"><label>{t("pl_short_dua")}</label><MultiLine value={d.short_dua} onChange={(v) => set("short_dua", v)} /></div>
+      {flagSelect}
+    </div>
+    <div className="tool-rows">
       <Field label={t("pl_well_type")}>{input("well_type", d.well_type, "rtl", "pl-well-types")}</Field>
       <Field label={t("pl_sadaqa_label")}>{input("sadaqa_label", d.sadaqa_label, "rtl", "pl-sadaqa-labels")}</Field>
       <Field label={t("pl_month")}>{input("month", d.month)}</Field>
-    </div>
-    <div className="tool-rows">
-      <div className="field wide"><label>{t("pl_name")}</label><MultiLine value={d.name} onChange={(v) => set("name", v)} /></div>
-      {duaSelect}
-      <div className="field wide"><label>{t("pl_short_dua")}</label><MultiLine value={d.short_dua} onChange={(v) => set("short_dua", v)} /></div>
+      <div className="field upload-field"><label>&nbsp;</label><UploadBtn label={t("pl_flag_upload")} onFile={(f) => upload(f, "flag")} /></div>
     </div>
     <datalist id="pl-well-types">{WELL_TYPES.map((w) => <option key={w} value={w} />)}</datalist>
     <datalist id="pl-sadaqa-labels">{["صدقة جارية عن:", "صدقة جارية إهداء إلى:", "صدقة جارية لروح:"].map((w) => <option key={w} value={w} />)}</datalist>
@@ -497,18 +529,25 @@ function SacrificeFields({ d, setD, set, input, flagSelect, duaSelect, upload, L
   const { t } = useI18n();
   const feeding = d.occasion.startsWith("itam");
   const setAnimal = (animal: string) => setD((x) => { const s = x as SacrificeDesign; return { ...s, animal, title: s.title.replace(s.animal || "\u0000", animal) }; });
+  // Hayah (19 Dec 2026): the important fields first and side by side: name, number, prayer, flag.
   return <>
+    <div className="tool-rows key-fields">
+      <div className="field wide"><label>{t("pl_name")}</label><MultiLine value={d.name} onChange={(v) => set("name", v)} /></div>
+      <Field label={t("pl_sac_no")}>{input("sacrifice_no", d.sacrifice_no, "ltr")}</Field>
+      {duaSelect}
+      <div className="field wide"><label>{t("pl_short_dua")}</label><MultiLine value={d.short_dua} onChange={(v) => set("short_dua", v)} />
+        <span className="hint muted">{t("pl_short_dua_hint")}</span></div>
+      {flagSelect}
+    </div>
     <div className="tool-rows">
       <Field label={t("pl_occasion")}>
         <select value={d.occasion} onChange={(e) => setD((x) => applyOccasion(x as SacrificeDesign, e.target.value as Occasion))}>
           {(Object.keys(OCCASIONS) as Occasion[]).map((k) => <option key={k} value={k}>{L(OCCASIONS[k])}</option>)}
         </select>
       </Field>
-      {flagSelect}
-      <div className="field upload-field"><label>&nbsp;</label><UploadBtn label={t("pl_flag_upload")} onFile={(f) => upload(f, "flag")} /></div>
       <Field label={t("pl_country_label")}>{input("country_label", d.country_label)}</Field>
-      <Field label={t("pl_sac_no")}>{input("sacrifice_no", d.sacrifice_no, "ltr")}</Field>
       <Field label={t("pl_month")}>{input("month", d.month)}</Field>
+      <div className="field upload-field"><label>&nbsp;</label><UploadBtn label={t("pl_flag_upload")} onFile={(f) => upload(f, "flag")} /></div>
     </div>
     {/* Hayah (27 Nov 2026): cow and feeding are one tap each, next to the sheep */}
     <div className="tool-rows">
@@ -522,12 +561,6 @@ function SacrificeFields({ d, setD, set, input, flagSelect, duaSelect, upload, L
     <div className="tool-rows">
       <Field label={t("pl_title_line")}>{input("title", d.title)}</Field>
       <Field label={t("pl_subtitle_line")}>{input("subtitle", d.subtitle)}</Field>
-    </div>
-    <div className="tool-rows">
-      <div className="field wide"><label>{t("pl_name")}</label><MultiLine value={d.name} onChange={(v) => set("name", v)} /></div>
-      {duaSelect}
-      <div className="field wide"><label>{t("pl_short_dua")}</label><MultiLine value={d.short_dua} onChange={(v) => set("short_dua", v)} />
-        <span className="hint muted">{t("pl_short_dua_hint")}</span></div>
     </div>
     <p className="muted" style={{ marginBottom: 0 }}>{t("pl_occasion_hint")}</p>
   </>;

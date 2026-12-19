@@ -1,3 +1,4 @@
+import OpenIcon from "../OpenIcon";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { NumberEditButton } from "../Renumber";
@@ -56,7 +57,7 @@ export default function ProjectDetail() {
         <div className="ph-main">
           <Link to="/projects" className="crumb">‹ {t("nav_projects")}</Link>
           <h1><span className="ph-kind"><I.Droplets size={22} /></span>{t("well_id")} <span className="mono ph-no">{d.well_id}</span>
-            <NumberEditButton kind="project" current={d.well_id} size={18} onDone={(n) => go(`/projects/${n}`, { replace: true })} /><ShopifyNo order={d.shopify_order} big />
+            <NumberEditButton kind="project" current={d.well_id} size={18} onDone={(n) => go(`/projects/${n}`, { replace: true })} /><OpenIcon no={d.well_id} /><ShopifyNo order={d.shopify_order} big />
             {d.is_sample && <span className="badge">{t("sample")}</span>}{d.merged_into_id && <span className="badge warn">merged</span>}</h1>
           <div className="ph-who">{d.customer_name || "—"}</div>
           <div className="ph-chips">

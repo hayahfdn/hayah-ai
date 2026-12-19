@@ -2,7 +2,7 @@
 // arch, laid out to match HAYAH's own poster. The background is a picture (built-in or uploaded); every
 // line of text is drawn on top, so numbers, month, quantity, name and prayer are always editable.
 import { cssFamily, ensureFont, weightFor } from "../plaque/fonts";
-import { loadImage } from "../plaque/render";
+import { anonLine, isAnonName, loadImage } from "../plaque/render";
 
 export const SW = 1055, SH = 1491;
 const NAVY = "#14275e", RED = "#d3121c", GOLD = "#d6a52a", FONT = "Cairo";
@@ -34,7 +34,9 @@ export function designFor(o: SuqyaOrder): SuqyaDesign {
     name_size: 100, dua_size: 100, extra_size: 100, name_font: FONT, site: "HayahFoundation.com", footer: "تنفيذ مؤسسة حياة", bg: "haram", show_logo: true,
     ...saved,
     // these always follow the order (edit them in the order fields)
-    number: String(o.suqya_no), quantity: String(o.quantity), name: o.donor_name || "", dua: o.dua || "",
+    number: String(o.suqya_no), quantity: String(o.quantity), name: o.donor_name || "",
+    // Hayah (19 Dec 2026): under «فاعل خير» the Shopify order number (#1444) is written instead of a prayer
+    dua: (isAnonName(o.donor_name) && anonLine(o.shopify_order)) || o.dua || "",
   } as SuqyaDesign;
 }
 /** Only what differs from the order goes into the saved design. */

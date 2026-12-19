@@ -2,7 +2,7 @@
  * The database keeps the short keys (يدوي / متوسط / عميق / شمسي) so old data, filters and Shopify keep working;
  * only what is shown changes. */
 export const WELL_TYPE_LABELS: Record<string, string> = {
-  "يدوي": "بئر بمضخة يدوي",
+  "يدوي": "بئر بمضخة يدوية",
   "متوسط": "بئر كهربائي متوسط",
   "عميق": "بئر كهربائي كبير",
   "شمسي": "بئر بالطاقة الشمسية",

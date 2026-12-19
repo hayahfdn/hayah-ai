@@ -1,11 +1,11 @@
-// The ready plaque of an order, drawn from what is recorded (Hayah, 2026-11-19): the approved plaque, else
-// the latest saved version, else a fresh design from the order's details. The same drawing the designer uses,
-// so it matches what the designer would show. Read-only here; "Edit plaque" opens the existing designer.
+// The plaque of an order on its project page (Hayah, 2026-11-19): drawn from what is recorded, the same drawing
+// the designer uses. Since 19 Dec 2026 it is the plaque as it was last changed (latest.ts), not an older approved
+// version. Read-only here; "Edit plaque" opens the designer.
 import { useEffect, useState } from "react";
-import { api, Project } from "../api";
+import { Project } from "../api";
 import { useI18n } from "../i18n";
-import { defaultDesign, Design, renderCanvas } from "./render";
-import { PlaqueRow } from "./flow";
+import { renderCanvas } from "./render";
+import { latestWellDesign } from "./latest";
 
 export default function PlaquePreview({ p, onReady }: { p: Project; onReady?: (dataUrl: string) => void }) {
   const { t } = useI18n();
@@ -15,13 +15,7 @@ export default function PlaquePreview({ p, onReady }: { p: Project; onReady?: (d
     let live = true;
     (async () => {
       try {
-        const [saved, flow] = await Promise.all([
-          api<{ approved: boolean; design: any }[]>(`/api/projects/${p.well_id}/plaques`).catch(() => []),
-          api<PlaqueRow | null>(`/api/plaques/order/well/${p.well_id}`).catch(() => null)]);
-        const ok = saved.find((x) => x.approved);
-        const latest = !ok && flow?.design && !flow.design.auto && flow.design.template ? flow.design : null;
-        const d = { ...defaultDesign(p as any), ...(ok ? ok.design : latest || {}) } as Design;
-        const c = await renderCanvas(d, 540, 540);
+        const c = await renderCanvas(await latestWellDesign(p), 540, 540);
         if (live) { const u = c.toDataURL("image/png"); setUrl(u); onReady?.(u); }
       } catch { if (live) setFailed(true); }
     })();

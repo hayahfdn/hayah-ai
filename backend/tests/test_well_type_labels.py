@@ -4,7 +4,7 @@ from app.services import well_types as wt
 
 
 def test_labels():
-    assert wt.label("يدوي") == "بئر بمضخة يدوي"
+    assert wt.label("يدوي") == "بئر بمضخة يدوية"
     assert wt.label("متوسط") == "بئر كهربائي متوسط"
     assert wt.label("عميق") == "بئر كهربائي كبير"
     assert wt.label("شمسي") == "بئر بالطاقة الشمسية"
@@ -24,5 +24,5 @@ def test_new_names_fold_into_the_same_keys():
 def test_shopify_titles_with_new_names():
     assert sh.well_type("بئر كهربائي كبير") == "عميق"
     assert sh.well_type("بئر كهربائي متوسط") == "متوسط"
-    assert sh.well_type("بئر بمضخة يدوي") == "يدوي"
+    assert sh.well_type("بئر بمضخة يدوية") == "يدوي"
     assert sh.well_type("بئر بالطاقة الشمسية") == "شمسي"

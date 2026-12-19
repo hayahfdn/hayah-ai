@@ -685,8 +685,8 @@ function drawWell(ctx: Ctx, d: WellDesign, a: Assets) {
   else if (wf.length > 1) drawFlagGroup(ctx, wf, 870, 16, 190, 228, 8, "end");
   const cx = 545, headW = 590;
   rtl(ctx); ctx.textAlign = "center";
-  ctx.fillStyle = INK; fit(ctx, d.bismillah, 800, 46, "Cairo", headW); ctx.fillText(d.bismillah, cx, 112);
-  ctx.fillStyle = d.name_color; fit(ctx, d.verse, 700, 44, "Amiri", headW); ctx.fillText(d.verse, cx, 172);
+  ctx.fillStyle = INK; fit(ctx, d.bismillah, 800, 46, "Cairo", headW); ctx.fillText(d.bismillah, cx, 104);
+  ctx.fillStyle = d.name_color; fit(ctx, d.verse, 700, 44, "Amiri", headW); ctx.fillText(d.verse, cx, 182);  // small gap under the Bismillah (Hayah, 19 Dec 2026)
 
   // Row: [month pill] ... [well type + "sadaqa jariya on:"] [project pill with number]
   const rowY = 248, rowH = 58, mid = rowY + rowH / 2 + 12;
@@ -840,7 +840,7 @@ function drawSacrifice(ctx: Ctx, d: SacrificeDesign, a: Assets) {
     };
     add(d.title, 900, 80, "Cairo", INK, 2, 1.3, 6);
     add(d.subtitle, 900, 80, "Cairo", d.name_color, 1, 1.3, 4);
-    add(d.name, ns.weight, Math.round((d.name.trim().length <= 8 ? 190 : 140) * ns.k), ns.family, d.name_color, Math.max(2, typedLines(d.name).length), ns.line, 18, 40, ns.align);
+    add(d.name, ns.weight, Math.round((d.name.trim().length <= 8 ? 190 : 140) * ns.k), ns.family, d.name_color, Math.max(2, typedLines(d.name).length), ns.line, 60, 40, ns.align);  // blank gap before the prayer (Hayah, 19 Dec 2026)
     add(d.short_dua, 800, 66, "Cairo", INK, Math.max(1, typedLines(d.short_dua).length), 1.35, 16);
     add(d.dua, ds.weight, Math.round(60 * ds.k), ds.family, INK, 9, ds.line, 0, 20, ds.align);
     const h = parts.reduce((s, p) => s + p.lines.length * p.lh + p.gapAfter, 0);

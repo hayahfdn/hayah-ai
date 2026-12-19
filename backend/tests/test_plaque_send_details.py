@@ -39,12 +39,12 @@ def test_summary_for_wells_sacrifices_and_suqya(client, seeded, mocks):
                                                          "sale_price": "99", "shopify_order": "#1500"})
     assert r.status_code == 201, r.text
     s = client.get("/api/plaques/summary/sacrifice/6301", headers=staff).json()
-    assert s["main"] == "ذبيحة صدقة (خروف)" and s["sale_price"] == "99.00" and s["shopify_order"] == "#1500"
+    assert s["main"] == "خروف" and s["sale_price"] == "99.00" and s["shopify_order"] == "#1500"
     assert client.get("/api/plaques/sacrifices/6301", headers=staff).json()["sacrifice"]["shopify_order"] == "#1500"
 
     r = client.post("/api/suqya", headers=staff, json={"donor_name": "فاعل خير", "quantity": 200, "sale_price": 50})
     assert r.status_code == 201, r.text
     no = r.json()["suqya_no"]
     s = client.get(f"/api/plaques/summary/suqya/{no}", headers=staff).json()
-    assert s["main"] == "سقيا ماء في الحرم · 200 عبوة" and s["sale_price"] == "50.00"
+    assert s["main"] == "200 عبوة" and s["sale_price"] == "50.00"
     assert client.get("/api/plaques/summary/well/999999", headers=staff).status_code == 404

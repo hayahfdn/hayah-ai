@@ -234,7 +234,7 @@ def order_summary(kind: str, number: int, db: Session = Depends(get_db), _: User
         s = db.scalar(select(Suqya).where(Suqya.suqya_no == number))
         if not s:
             raise HTTPException(404, f"No suqya number {number}")
-        return {"kind": kind, "number": s.suqya_no, "main": f"سقيا ماء في الحرم · {s.quantity} عبوة",
+        return {"kind": kind, "number": s.suqya_no, "main": f"{s.quantity} عبوة" if s.quantity else None,  # quantity only (Hayah)
                 "extras": None, "country": "السعودية (مكة المكرمة)", "sale_price": money(s.sale_price),
                 "currency": s.currency or "USD", "sales_source": s.sales_source, "shopify_order": s.shopify_order,
                 "phone": phone(s.customer_phone_e164) or s.customer_phone}
@@ -244,8 +244,7 @@ def order_summary(kind: str, number: int, db: Session = Depends(get_db), _: User
         main = (rec.well_type or "").strip() or None  # the short type, e.g. «يدوي» (Hayah's example)
         price, country = rec.sale_amount, (con.country if con and con.country else rec.country)
     else:
-        intent = (rec.intention or "صدقة").strip()
-        main = f"ذبيحة {intent}" + (f" ({rec.animal_type})" if rec.animal_type else "")
+        main = (rec.animal_type or "").strip() or None  # the animal only, e.g. «خروف» (Hayah)
         price, country = rec.sale_price, (con.country if con else None)
     return {"kind": kind, "number": number, "main": main, "extras": rec.extras, "country": country,
             "sale_price": money(price), "currency": rec.currency or "USD", "sales_source": rec.sales_source,

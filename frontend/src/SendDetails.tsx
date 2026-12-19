@@ -15,7 +15,6 @@ import { isPhoneDevice, WaIcon } from "./plaque/flow";
 import { downloadBlob } from "./plaque/photos";
 import { orderLabel } from "./ShopifyNo";
 import { designFor, suqyaPng } from "./suqya/render";
-import { sendAr } from "./i18n-send";
 
 export type OrderKind = "well" | "sacrifice" | "suqya";
 interface Summary {
@@ -35,21 +34,14 @@ const phoneText = (p: string | null) => {
   return v.startsWith("+") ? v : /^00/.test(v) ? `+${v.slice(2)}` : v;
 };
 
-/** The message, one line per item in Hayah's order. Empty items show «—» so every message has the same shape. */
+/** The message (Hayah, 19 Dec 2026): values only, one per line, in this order; an empty item is left out.
+ *    number / type / (add-ons) / country / price / source / #Shopify / phone */
 export function detailsText(s: Summary, country: string): string {
-  const t = (k: string) => sendAr[k];  // always Arabic, like Hayah's list
-  const LRM = "\u200E";  // keeps +44… and #1444 reading left to right inside the Arabic message
-  const rows: [string, string][] = [
-    [t("sd_no"), String(s.number)],
-    [t("sd_main"), s.main || ""],
-    [t("sd_extras"), (s.extras || "").replace(/\s*,\s*/g, "، ")],
-    [t("sd_country"), country],
-    [t("sd_price"), price(s.sale_price, s.currency)],
-    [t("sd_source"), s.sales_source || ""],
-    [t("sd_shopify"), orderLabel(s.shopify_order) ? LRM + orderLabel(s.shopify_order) : ""],
-    [t("sd_phone"), phoneText(s.phone) ? LRM + phoneText(s.phone) : ""],
-  ];
-  return rows.map(([k, v]) => `${k}: ${v.trim() || "—"}`).join("\n");
+  const LRM = "\u200E";  // keeps +44… and #1444 reading left to right inside an Arabic message
+  const shop = orderLabel(s.shopify_order), tel = phoneText(s.phone);
+  return [String(s.number), s.main || "", (s.extras || "").replace(/\s*,\s*/g, "، "), country, price(s.sale_price, s.currency),
+    s.sales_source || "", shop ? LRM + shop : "", tel ? LRM + tel : ""]
+    .map((v) => v.trim()).filter((v) => v && v !== LRM).join("\n");
 }
 
 async function plaqueFile(kind: OrderKind, no: number | string): Promise<{ file: File | null; flags: string[] }> {

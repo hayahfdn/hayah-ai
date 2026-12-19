@@ -11,7 +11,9 @@ import { ErrorBox, Field, toast } from "../ui";
 import { PhoneField } from "../PhoneField";
 import { NumberEditButton } from "../Renumber";
 import { WaPhoneIcon } from "../WaPhone";
-import { splitDua } from "../plaque/render";
+import { NEUTRAL_DUA, splitDua } from "../plaque/render";
+import OpenIcon from "../OpenIcon";
+import SendDetails from "../SendDetails";
 import DesignerTabs from "../plaque/DesignerTabs";
 import { FONTS } from "../plaque/fonts";
 import { isPhoneDevice, waLink, waProblem, WaIcon } from "../plaque/flow";
@@ -19,7 +21,8 @@ import { downloadBlob, saveToPhotos } from "../plaque/photos";
 import * as I from "../icons";
 import { defaultTemplate, designFor, designToSave, PH, templateOf, drawSuqya, loadSuqyaAssets, SH, SuqyaDesign, SuqyaOrder, suqyaPng, SW } from "./render";
 
-export const DUAS = ["حفظه الله", "حفظها الله", "حفظهم الله", "رحمه الله", "رحمها الله", "رحمهم الله", "تقبل الله منه", "تقبل الله منها", "تقبل الله منهم"];
+// Hayah (19 Dec 2026): seven prayers only; «تقبل الله منه/منها/منهم» are gone.
+export const DUAS = ["حفظه الله", "حفظها الله", "حفظهم الله", "رحمه الله", "رحمها الله", "رحمهم الله", NEUTRAL_DUA];
 type Bg = { id: string; name: string; src: string; builtin: boolean };
 type OrderForm = Pick<SuqyaOrder, "order_date" | "quantity" | "donor_name" | "dua" | "customer_name" | "customer_phone" | "customer_phone_country" | "sale_price" | "notes">;
 const pickForm = (o: SuqyaOrder): OrderForm => ({ order_date: o.order_date, quantity: o.quantity, donor_name: o.donor_name, dua: o.dua,
@@ -45,25 +48,31 @@ export function SuqyaPreview({ d, className }: { d: SuqyaDesign; className?: str
 }
 
 /** The order fields, shared by "new" and the editor. */
-function OrderFields({ f, set, no, setNo, noHint }: { f: OrderForm; set: (k: keyof OrderForm, v: any) => void; no?: number | ""; setNo?: (v: number | "") => void; noHint?: string }) {
+function OrderFields({ f, set, no, setNo, noHint, part = "all", anon }: { f: OrderForm; set: (k: keyof OrderForm, v: any) => void; no?: number | ""; setNo?: (v: number | "") => void; noHint?: string;
+  part?: "all" | "key" | "rest"; anon?: string }) {
   const { t } = useI18n();
   const custom = !!f.dua && !DUAS.includes(f.dua);
+  // Hayah (19 Dec 2026): name, number and prayer first and side by side (the «key» part sits above the plaque)
+  const key = <>
+    <div className={part === "key" ? undefined : "span2"}><Field label={t("sq_name")} hint={t("sq_name_hint")}>
+      <textarea dir="rtl" rows={2} value={f.donor_name || ""} onChange={(e) => set("donor_name", e.target.value)}
+        onBlur={() => { const [name, phrase] = splitDua(f.donor_name); if (phrase) { set("donor_name", name); set("dua", phrase); } }} /></Field></div>
+    {setNo ? <Field label={t("sq_no")} hint={noHint ?? t("sq_no_hint")}><input type="number" min={1} value={no} onChange={(e) => setNo(e.target.value ? Number(e.target.value) : "")} /></Field>
+      : <Field label={t("sq_no")}><input value={no} disabled /></Field>}
+    <div className="span2"><Field label={t("sq_dua")} hint={anon ? `${t("pl_anon_line")} ${anon}` : undefined}>
+      <div className="chips">
+        {DUAS.map((x) => <button type="button" key={x} className={`chip${f.dua === x ? " on" : ""}`} onClick={() => set("dua", x)}>{x}</button>)}
+        <button type="button" className={`chip${!f.dua ? " on" : ""}`} onClick={() => set("dua", "")}>{t("pl_none")}</button>
+        <input dir="rtl" className="chip-input" placeholder={t("sq_dua_custom")} value={custom ? f.dua! : ""} onChange={(e) => set("dua", e.target.value)} />
+      </div></Field></div>
+  </>;
+  if (part === "key") return <div className="suqya-form">{key}</div>;
   return (
     <div className="suqya-form">
-      {setNo ? <Field label={t("sq_no")} hint={noHint ?? t("sq_no_hint")}><input type="number" min={1} value={no} onChange={(e) => setNo(e.target.value ? Number(e.target.value) : "")} /></Field>
-        : <Field label={t("sq_no")}><input value={no} disabled /></Field>}
+      {part === "all" && key}
       <Field label={t("sq_date")}><input type="date" value={f.order_date || ""} onChange={(e) => set("order_date", e.target.value || null)} /></Field>
       <Field label={t("sq_qty")}><input type="number" min={1} value={f.quantity || ""} onChange={(e) => set("quantity", Number(e.target.value) || 0)} /></Field>
       <Field label={t("sq_price")}><input type="number" min={0} step="0.01" value={f.sale_price ?? ""} onChange={(e) => set("sale_price", e.target.value === "" ? null : Number(e.target.value))} /></Field>
-      <div className="span2"><Field label={t("sq_name")} hint={t("sq_name_hint")}>
-        <textarea dir="rtl" rows={2} value={f.donor_name || ""} onChange={(e) => set("donor_name", e.target.value)}
-          onBlur={() => { const [name, phrase] = splitDua(f.donor_name); if (phrase) { set("donor_name", name); set("dua", phrase); } }} /></Field></div>
-      <div className="span2"><Field label={t("sq_dua")}>
-        <div className="chips">
-          {DUAS.map((x) => <button type="button" key={x} className={`chip${f.dua === x ? " on" : ""}`} onClick={() => set("dua", x)}>{x}</button>)}
-          <button type="button" className={`chip${!f.dua ? " on" : ""}`} onClick={() => set("dua", "")}>{t("pl_none")}</button>
-          <input dir="rtl" className="chip-input" placeholder={t("sq_dua_custom")} value={custom ? f.dua! : ""} onChange={(e) => set("dua", e.target.value)} />
-        </div></Field></div>
       <Field label={t("sq_customer")}><input dir="rtl" value={f.customer_name || ""} onChange={(e) => set("customer_name", e.target.value)} /></Field>
       <PhoneField phone={f.customer_phone ?? ""} country={f.customer_phone_country ?? ""}
         onPhone={(v) => set("customer_phone", v)} onCountry={(v) => set("customer_phone_country", v)} />
@@ -152,7 +161,7 @@ function ListAndNew({ standalone }: { standalone?: boolean }) {
           <tbody>{data.items.map((o) => (
             <tr key={o.suqya_no} className="clickable" onClick={() => nav(`/plaque/suqya/${o.suqya_no}`)}>
               <td className="mono"><span className="no-cell"><Link to={`/plaque/suqya/${o.suqya_no}`}>{o.suqya_no}</Link>
-                <NumberEditButton kind="suqya" current={o.suqya_no} onDone={() => load()} /></span></td>
+                <NumberEditButton kind="suqya" current={o.suqya_no} onDone={() => load()} /><OpenIcon kind="suqya" no={o.suqya_no} /></span></td>
               <td>{fmtDate(o.order_date)}</td><td>{o.donor_name || "—"}{o.dua ? <span className="muted"> · {o.dua}</span> : null}</td>
               <td>{o.quantity}</td>{hasCustomer && <td><span className="phone-wa">{o.customer_name || o.customer_phone || "—"}
                 {o.customer_phone && <WaPhoneIcon e164={o.customer_phone_e164} status={o.customer_phone_status} />}</span></td>}
@@ -192,8 +201,24 @@ function Editor({ no }: { no: string }) {
   const [num, setNum] = useState<number | "">(Number(no));
   const fileRef = useRef<HTMLInputElement>(null);
   const tplRef = useRef<HTMLTextAreaElement>(null);
-  const take = (r: SuqyaOrder) => { setO(r); setF(pickForm(r)); setDs(r.design || {}); setDirty(false); };
-  useEffect(() => { api<SuqyaOrder>(`/api/suqya/${no}`).then(take).catch((e) => setError(e.message)); }, [no]);
+  // Hayah (19 Dec 2026): the plaque stays as it was last changed. Unsaved changes are kept on this device and
+  // come back when the page is opened again, until they are saved.
+  const localKey = `hayah.suqya.${no}`;
+  const [restored, setRestored] = useState(false);
+  const take = (r: SuqyaOrder, restore = false) => {
+    setO(r);
+    let local: { f: OrderForm; ds: Partial<SuqyaDesign>; num: number | ""; at: string } | null = null;
+    if (restore) try { local = JSON.parse(localStorage.getItem(localKey) || "null"); } catch { /* ignore */ }
+    if (local?.f && (!r.plaque_saved_at || new Date(local.at) > new Date(r.plaque_saved_at))) {
+      setF(local.f); setDs(local.ds || {}); setNum(local.num || Number(no)); setDirty(true); setRestored(true);
+    } else { localStorage.removeItem(localKey); setF(pickForm(r)); setDs(r.design || {}); setDirty(false); setRestored(false); }
+  };
+  useEffect(() => { api<SuqyaOrder>(`/api/suqya/${no}`).then((r) => take(r, true)).catch((e) => setError(e.message)); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [no]);
+  useEffect(() => {
+    if (!dirty || !f) return;
+    const h = window.setTimeout(() => { try { localStorage.setItem(localKey, JSON.stringify({ f, ds, num, at: new Date().toISOString() })); } catch { /* full */ } }, 300);
+    return () => window.clearTimeout(h);
+  }, [dirty, f, ds, num, localKey]);
   useEffect(() => { api<Bg[]>("/api/suqya/backgrounds").then(setBgs).catch(() => {}); }, []);
   const design = useMemo<SuqyaDesign | null>(() => {
     if (!o || !f) return null;
@@ -247,7 +272,7 @@ function Editor({ no }: { no: string }) {
     <Field key={k} label={label}><input dir={dir} value={String(design[k] ?? "")} onChange={(e) => setD(k, e.target.value)} /></Field>);
   return <>
     <div className="topbar">
-      <div><Link to="/plaque/suqya" className="muted">‹ {t("sq_title")}</Link><h1>💧 {t("sq_plaque")} · <span className="mono">{no}</span></h1>
+      <div><Link to="/plaque/suqya" className="muted">‹ {t("sq_title")}</Link><h1>💧 {t("sq_plaque")} · <span className="mono">{no}</span> <SendDetails kind="suqya" no={no} big /></h1>
         {(o.customer_name || o.customer_phone) && <div className="phone-wa" style={{ marginTop: 4 }}>
           <span>{t("sq_customer")}: <b>{o.customer_name || "—"}</b></span>
           {o.customer_phone && <><bdi dir="ltr" className="mono muted">{o.customer_phone_e164 || o.customer_phone}</bdi>
@@ -261,6 +286,12 @@ function Editor({ no }: { no: string }) {
       </div>
     </div>
     <DesignerTabs on="suqya" />
+    <div className="card key-card">
+      <OrderFields part="key" f={f} set={setOrder} no={num} setNo={(v) => { setNum(v); setDirty(true); }} noHint={t("sq_no_edit_hint")}
+        anon={design.dua.startsWith("#") && design.dua !== f.dua ? design.dua : undefined} />
+      {restored && <p className="muted" style={{ fontSize: 12.5, margin: "6px 0 0" }}>↺ {t("pl_restored")}{" "}
+        <button type="button" className="link-btn" onClick={() => { localStorage.removeItem(localKey); take(o); }}>{t("pl_restored_drop")}</button></p>}
+    </div>
     <div className="suqya-editor">
       <div className="card suqya-preview-card"><SuqyaPreview d={design} />
         <p className="muted" style={{ fontSize: 12.5, margin: "8px 2px 0" }}>
@@ -271,7 +302,7 @@ function Editor({ no }: { no: string }) {
       <div>
         <div className="card">
           <h2 style={{ marginTop: 0 }}>{t("sq_order")}</h2>
-          <OrderFields f={f} set={setOrder} no={num} setNo={(v) => { setNum(v); setDirty(true); }} noHint={t("sq_no_edit_hint")} />
+          <OrderFields part="rest" f={f} set={setOrder} />
           <div className="suqya-form" style={{ marginTop: 8 }}>{txt("month_text", t("sq_month_plaque"))}</div>
         </div>
         <div className="card" style={{ marginTop: 14 }}>

@@ -187,14 +187,27 @@ export function CertificateCard({ p }: { p: Project }) {
     </div>);
 }
 
+// Hayah (19 Dec 2026): the important lines (names, number, prayer, country) sit together above the certificate.
+const KEY_FIELDS: [keyof CertDesign, string, "text" | "area"][] = [
+  ["names", "cert_f_names", "area"], ["number", "cert_f_number", "text"], ["dua", "cert_f_dua", "text"], ["country", "cert_f_country", "text"],
+];
 const FIELDS: [keyof CertDesign, string, "text" | "area"][] = [
-  ["names", "cert_f_names", "area"], ["project_type", "cert_f_type", "text"], ["month", "cert_f_month", "text"], ["year", "cert_f_year", "text"],
-  ["number", "cert_f_number", "text"], ["country", "cert_f_country", "text"],
+  ["project_type", "cert_f_type", "text"], ["month", "cert_f_month", "text"], ["year", "cert_f_year", "text"],
   ["title", "cert_f_title", "text"], ["intro", "cert_f_intro", "area"], ["sadaqa_line", "cert_f_sadaqa", "text"], ["opened_prefix", "cert_f_opened", "text"],
-  ["number_label", "cert_f_number_label", "text"], ["country_label", "cert_f_country_label", "text"], ["dua", "cert_f_dua", "text"], ["site", "cert_f_site", "text"],
+  ["number_label", "cert_f_number_label", "text"], ["country_label", "cert_f_country_label", "text"], ["site", "cert_f_site", "text"],
 ];
 
-/** Every line of the certificate, the names font and size, the icon and the stamp. */
+function CertKeyFields({ d, set }: { d: CertDesign; set: (k: keyof CertDesign, v: any) => void }) {
+  const { t } = useI18n();
+  return <div className="card key-card"><div className="key-grid">
+    {KEY_FIELDS.map(([k, label, kind]) => (
+      <div key={k} className={kind === "area" ? "wide" : undefined}><Field label={t(label)}>{kind === "area"
+        ? <textarea dir="rtl" rows={2} value={String(d[k] ?? "")} onChange={(e) => set(k, e.target.value)} />
+        : <input dir="rtl" value={String(d[k] ?? "")} onChange={(e) => set(k, e.target.value)} />}</Field></div>))}
+  </div></div>;
+}
+
+/** Every other line of the certificate, the names font and size, the icon and the stamp. */
 function CertForm({ d, set }: { d: CertDesign; set: (k: keyof CertDesign, v: any) => void }) {
   const { t, lang } = useI18n();
   const icon = d.icon === "pump" || d.icon === "none" ? d.icon : normIcon(d.icon);
@@ -254,6 +267,7 @@ function FreeCertificate() {
     </div>
     <DesignerTabs on="certificate" />
     <ModeSwitch free />
+    <CertKeyFields d={d} set={set} />
     <div className="cert-editor">
       <div className="card cert-preview-card"><CertificatePreview d={d} /></div>
       <div className="card">
@@ -313,6 +327,7 @@ export default function CertificatePage({ free = false }: { free?: boolean }) {
     </div>
     <DesignerTabs on="certificate" wellId={wellId} />
     <ModeSwitch free={false} />
+    <CertKeyFields d={d} set={set} />
     <div className="cert-editor">
       <div className="card cert-preview-card"><CertificatePreview d={d} /></div>
       <div className="card">

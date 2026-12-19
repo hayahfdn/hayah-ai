@@ -158,7 +158,7 @@ export const flagArabic = (code: string) => FLAGS.find((f) => f.code === code)?.
 // ---------------------------------------------------------------- well icons
 // Hayah (13 Dec 2026): only four well pictures, one per well type: manual, medium, deep, solar.
 export const WELL_ICONS: { key: IconKey; ar: string; en: string }[] = [
-  { key: "hand_pump", ar: "بئر بمضخة يدوي", en: "Hand-pump well" },
+  { key: "hand_pump", ar: "بئر بمضخة يدوية", en: "Hand-pump well" },
   { key: "one_tank_taps", ar: "بئر كهربائي متوسط", en: "Medium electric well" },
   { key: "deep", ar: "بئر كهربائي كبير", en: "Large electric well" },  // Hayah's picture, 13 Dec 2026
   { key: "solar", ar: "بئر بالطاقة الشمسية", en: "Solar well" },
@@ -172,7 +172,7 @@ export function normIcon<T extends string>(icon: T | null | undefined): IconKey 
   const k = (icon || "") as string;
   return (LEGACY_ICON[k] || k) as IconKey | T;
 }
-export const WELL_TYPES = ["بئر بمضخة يدوي", "بئر كهربائي متوسط", "بئر كهربائي كبير", "بئر بالطاقة الشمسية"];
+export const WELL_TYPES = ["بئر بمضخة يدوية", "بئر كهربائي متوسط", "بئر كهربائي كبير", "بئر بالطاقة الشمسية"];
 
 /** The order stores one of four short types; the plaque prints the full wording (still editable). */
 export function plaqueTypeLabel(t: string | null | undefined): string {
@@ -189,6 +189,8 @@ export function iconFor(wellType: string | null | undefined): IconKey {
 }
 
 // ---------------------------------------------------------------- prayers
+/** Hayah's wording (19 Dec 2026) for the neutral prayer under the name. */
+export const NEUTRAL_DUA = "اللهم تقبل هذه الصدقة الجارية واسقي أصحابها من أنهار الجنة";
 export const DUAS: Record<DuaKind, { en: string; ar: string; short: string; long: string; sacrifice?: string }> = {
   living_m: {
     en: "Living, male", ar: "حي، ذكر", short: "حفظه الله",
@@ -231,7 +233,8 @@ export const DUAS: Record<DuaKind, { en: string; ar: string; short: string; long
     sacrifice: "اللهم تقبل منها واجعل عملها خالصاً لوجهك الكريم، وبارك لها في رزقها وأهلها.",
   },
   neutral: {
-    en: "Not clear (neutral wording)", ar: "غير واضح (صيغة محايدة)", short: "تقبّل الله",
+    // Hayah (19 Dec 2026): the seventh prayer, for anyone (and «فاعل خير»).
+    en: "Neutral", ar: "دعاء محايد", short: NEUTRAL_DUA,
     long: "اللهم تقبّل هذه الصدقة الجارية واجعلها في ميزان الحسنات، واجعل كل قطرة ماء منها نوراً وأجراً، واكتب لصاحبها الفردوس الأعلى من الجنة بغير حساب.",
     sacrifice: "اللهم تقبل هذه الصدقة واجعلها صدقة مباركة، واجعل أجرها في ميزان الحسنات.",
   },
@@ -249,7 +252,19 @@ export const DUAS: Record<DuaKind, { en: string; ar: string; short: string; long
     long: "اللهم بارك فيها، واجعلها من الصالحات، وقرّ بها أعين والديها، وارزقها الصحة والعافية، ونشأة طيبةً في طاعتك، واجعلها سببًا للخير والبركة.",
   },
 };
-export const WELL_DUA_KINDS: DuaKind[] = ["living_m", "living_f", "living_group", "dead_m", "dead_f", "dead_group", "anon_m", "anon_f", "neutral", "dead_neutral"];
+// Hayah (19 Dec 2026): only seven prayers: حفظه/حفظها/حفظهم الله، رحمه/رحمها/رحمهم الله and the neutral one.
+// «تقبل الله منه/منها» (anon_m / anon_f) and dead_neutral are gone from the lists; older saves that used them
+// open with the neutral prayer (normDuaKind).
+export const WELL_DUA_KINDS: DuaKind[] = ["living_m", "living_f", "living_group", "dead_m", "dead_f", "dead_group", "neutral"];
+export const normDuaKind = (k: DuaKind | string | null | undefined): DuaKind =>
+  (k === "anon_m" || k === "anon_f" || k === "dead_neutral" || !k || !(k in DUAS) ? "neutral" : k) as DuaKind;
+/** «فاعل خير» / «فاعلة خير»: the name of a donor who stays anonymous. */
+export const isAnonName = (name: string | null | undefined) => /^\s*فاعل[ةه]?\s+(ال)?خير/.test((name || "").replace(/[\u064B-\u0652]/g, ""));
+/** Hayah (19 Dec 2026): under «فاعل خير» the plaque shows the Shopify order number (#1444), for transparency. */
+export function anonLine(shopifyOrder: string | null | undefined): string {
+  const d = String(shopifyOrder ?? "").replace(/\D/g, "").replace(/^0+/, "");
+  return d ? `#${d}` : "";
+}
 export const SACRIFICE_DUA_KINDS: DuaKind[] = ["aqiqa_boy", "aqiqa_girl", ...WELL_DUA_KINDS];
 
 /** First name for "اللهم بارك في …" (keeps compound names like عبد الله together). */
@@ -335,13 +350,12 @@ export function classifyDua(text: string): { kind: DuaKind; sure: boolean } {
   const M = "(?:ابي|أبي|جدي|زوجي|ابني|اخي|أخي|خالي|عمي)";
   if (!n) return { kind: "neutral", sure: false };
   const typed = findDua(text); // a prayer typed in the name is the clearest sign of all
-  if (typed) return { kind: typed.kind, sure: typed.sure };
-  if (/^فاعلة (ال)?خير/.test(n)) return { kind: "anon_f", sure: true };
-  if (/^فاعل (ال)?خير/.test(n)) return { kind: "anon_m", sure: true };
+  if (typed) return { kind: normDuaKind(typed.kind), sure: typed.sure };
+  if (/^فاعل[ةه]? (ال)?خير/.test(n)) return { kind: "neutral", sure: true };  // فاعل خير: the neutral prayer
   if (/أرواح|ارواح|موتانا|موتى|المرحومين|المرحومون|الأموات|الاموات|المتوفين|رحمهم الله|روح والدي(ه|ها|نا|ّ)/.test(n)) return { kind: "dead_group", sure: true };
   if (new RegExp(`المرحومة|المرحومه|المغفور لها|الفقيدة|المتوفاة|رحمها الله|روح ${F}`).test(n)) return { kind: "dead_f", sure: true };
   if (new RegExp(`المرحوم|المغفور له|الفقيد|المتوفى|رحمه الله|روح ${M}`).test(n)) return { kind: "dead_m", sure: true };
-  if (/روح|وفاة|متوفى|متوفي/.test(n)) return { kind: "dead_neutral", sure: false };
+  if (/روح|وفاة|متوفى|متوفي/.test(n)) return { kind: "neutral", sure: false };
   if (/عائلة|عائله|أسرة|اسرة|^آل |والديه|والديها|والدينا|وأولاده|واولاده|وأهله|واهله|وأهلها|واهلها/.test(n)) return { kind: "living_group", sure: true };
   if (new RegExp(`^(أم|ام|السيدة|الحاجة|الأخت|الاخت|الآنسة|الانسة|الدكتورة|المهندسة|الطفلة|المولودة) |${F}`).test(n)) return { kind: "living_f", sure: true };
   if (new RegExp(`^(أبو|ابو|السيد|الحاج|الأخ|الاخ|الدكتور|المهندس|الطفل|المولود|الشيخ) |${M}`).test(n)) return { kind: "living_m", sure: true };
@@ -374,7 +388,8 @@ export function plaqueName(text: string | null | undefined): string {
 }
 
 export function defaultDesign(p?: { well_id?: number | string; well_type?: string | null; customer_name?: string | null; dedication?: string | null;
-  country?: string | null; contractor?: { country?: string | null } | null; completion_date?: string | null; delivery_date?: string | null; order_date?: string | null }): WellDesign {
+  country?: string | null; contractor?: { country?: string | null } | null; completion_date?: string | null; delivery_date?: string | null; order_date?: string | null;
+  shopify_order?: string | null }): WellDesign {
   const raw = (p?.dedication || p?.customer_name || "فاعل خير").trim();
   const { kind, sure } = classifyDua(raw);
   const name = plaqueName(raw) || plaqueName(p?.customer_name) || "فاعل خير";
@@ -384,7 +399,7 @@ export function defaultDesign(p?: { well_id?: number | string; well_type?: strin
     well_id: p?.well_id ? String(p.well_id) : "",
     well_type: wt,
     month: monthLabel(p?.completion_date || p?.delivery_date || p?.order_date),
-    name, dua_kind: kind, dua_sure: sure, short_dua: DUAS[kind].short, dua: DUAS[kind].long,
+    name, dua_kind: kind, dua_sure: sure, short_dua: (isAnonName(name) && anonLine(p?.shopify_order)) || DUAS[kind].short, dua: DUAS[kind].long,
     flag: flagFor(p?.country || p?.contractor?.country), icon: iconFor(wt), icon_side: "left",
     bismillah: "بسم الله الرحمن الرحيم",
     verse: "﴿وَجَعَلْنَا مِنَ الْمَاءِ كُلَّ شَيْءٍ حَيٍّ﴾",
@@ -439,11 +454,11 @@ export function applyOccasion(d: SacrificeDesign, occ: Occasion, animal = d.anim
 
 export function defaultSacrificeDesign(s?: { sacrifice_no?: number | string; donor_name?: string | null; dedication?: string | null;
   animal_type?: string | null; intention?: string | null; extras?: string | null; order_date?: string | null; delivery_date?: string | null;
-  contractor_country?: string | null }): SacrificeDesign {
+  contractor_country?: string | null; shopify_order?: string | null }): SacrificeDesign {
   const raw = (s?.dedication || s?.donor_name || "فاعل خير").trim();
   const cls = classifyDua(raw);
   const name = plaqueName(raw) || plaqueName(s?.donor_name) || "فاعل خير";
-  const flag = flagFor(s?.contractor_country);
+  const flag = flagFor(s?.contractor_country) || "tz";  // Hayah (19 Dec 2026): Tanzania unless the order says otherwise
   const base: SacrificeDesign = {
     template: "sacrifice_portrait", size: "digital", sacrifice_no: s?.sacrifice_no ? String(s.sacrifice_no) : "",
     number_label: "ذبيحة رقم", month: monthLabel(s?.delivery_date || s?.order_date), name,
@@ -451,7 +466,21 @@ export function defaultSacrificeDesign(s?: { sacrifice_no?: number | string; don
     occasion: "sadaqa", animal: animalFor(s?.animal_type), header1: "", quote: "", reference: "", title: "", subtitle: "",
     footer_site: "Hayah Foundation", footer_org: FOOTER.footer_org, name_color: "#c4161c", name_font: "Cairo",
   };
-  return applyOccasion(base, occasionFor(`${s?.intention || ""} ${s?.animal_type || ""} ${s?.extras || ""}`));
+  const out = applyOccasion(base, occasionFor(`${s?.intention || ""} ${s?.animal_type || ""} ${s?.extras || ""}`));
+  return isAnonName(name) && anonLine(s?.shopify_order) ? { ...out, short_dua: anonLine(s?.shopify_order) } : out;
+}
+
+/** A saved design as it should open today: the four well names and the seven prayers (Hayah, 19 Dec 2026). */
+export function normDesign<T extends Partial<Design>>(d: T): T {
+  const out: any = { ...d };
+  if (typeof out.well_type === "string") out.well_type = out.well_type.replace(/بئر بمضخة يدوي(?!ة)/, "بئر بمضخة يدوية");
+  if (out.dua_kind) {
+    const k = normDuaKind(out.dua_kind);
+    out.dua_kind = k;
+    const sd = (out.short_dua || "").trim();
+    if (k === "neutral" && (/^تق[بّ]+ل الله( منه| منها| منهم)?$/.test(sd) || sd === "رحمة الله")) out.short_dua = DUAS.neutral.short;
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- assets

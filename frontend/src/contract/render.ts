@@ -3,6 +3,7 @@
 // plaques and the certificate. Shows only what the customer should see: the amount received is the
 // selling price; cost and profit are never part of it.
 import { cssFamily, ensureFont, weightFor } from "../plaque/fonts";
+import { amountInWords } from "./words";
 import { canvasPdf, flagArabic, flagFor, loadImage, MONTHS_AR, plaqueName, plaqueTypeLabel } from "../plaque/render";
 
 export const KW = 1240, KH = 1754;
@@ -33,9 +34,26 @@ const money = (v: string | null) => {
   return v == null || v === "" || isNaN(n) ? "" : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
+// Hayah's wording (19 Dec 2026) for the second term and the documentation line of a well.
+export const TERM_2 = "تتعهد مؤسسة حياة بتقديم توثيق لمراحل تنفيذ المشروع بالصور والفيديوهات.";
+const OLD_TERM_2 = "يُزوَّد صاحب المشروع بصور ومقطع فيديو للتنفيذ عند الانتهاء، عبر رقم الهاتف المسجل لدينا.";
+export const WELL_DOCS = "توثيق التنفيذ بالصور والفيديو، وشهادة وقفية باسم صاحب البئر";
+const OLD_WELL_DOCS = "توثيق التنفيذ بالصور والفيديو، وشهادة وقفية باسم المتبرع";
+export const TITLE = "عقد تنفيذ مشروع";
+const OLD_TITLE = "عقد تنفيذ مشروع خيري";
+
+/** A contract saved before 19 Dec 2026 opens with Hayah's new wording where it still had the old one. */
+export function updateWording(d: Partial<ContractDesign>): Partial<ContractDesign> {
+  const out = { ...d };
+  if (out.title?.trim() === OLD_TITLE) out.title = TITLE;
+  if (out.terms) out.terms = out.terms.replace(OLD_TERM_2, TERM_2);
+  if (out.specs) out.specs = out.specs.replace(OLD_WELL_DOCS, WELL_DOCS);
+  return out;
+}
+
 const TERMS = [
   "تلتزم مؤسسة حياة بتنفيذ المشروع وفق المواصفات المذكورة أعلاه، بإشراف فريقها في بلد التنفيذ.",
-  "يُزوَّد صاحب المشروع بصور ومقطع فيديو للتنفيذ عند الانتهاء، عبر رقم الهاتف المسجل لدينا.",
+  TERM_2,
   "التاريخ المتوقع للتسليم تقديري، وقد يتأخر لظروف خارجة عن الإرادة (الطقس، تصاريح الجهات الرسمية، طبيعة الأرض)، مع إبلاغ صاحب المشروع بذلك.",
   "تُعد هذه الوثيقة إثباتاً رسمياً لاستلام المبلغ المذكور أعلاه.",
 ].join("\n");
@@ -56,7 +74,7 @@ export function defaultContract(c: ContractData): ContractDesign {
     if (f.extras) specs.push(`الإضافات: ${f.extras.replace(/\s*,\s*/g, "، ")}`);
     const nm = plaqueName(f.dedication || f.owner);
     specs.push(nm ? `لوحة تذكارية باسم: ${nm.replace(/\n/g, " و ")}` : "لوحة تذكارية باسم المتبرع");
-    specs.push("توثيق التنفيذ بالصور والفيديو، وشهادة وقفية باسم المتبرع");
+    specs.push(WELL_DOCS);
   } else {
     const animal = f.animal_type || "خروف";
     const intent = (f.intention || "صدقة").trim();
@@ -67,7 +85,7 @@ export function defaultContract(c: ContractData): ContractDesign {
     specs.push("توثيق الذبح بالصور والفيديو، ولوحة باسم صاحب الذبيحة");
   }
   return {
-    title: "عقد تنفيذ مشروع خيري", subtitle: "وفاتورة استلام مبلغ", project_no: String(f.number), project_type: type,
+    title: TITLE, subtitle: "وفاتورة استلام مبلغ", project_no: String(f.number), project_type: type,
     owner: (f.owner || "").trim() || "فاعل خير", owner_phone: f.owner_phone || "", specs: specs.join("\n"),
     amount: money(f.amount), currency: f.currency || "USD", amount_words: "",
     contract_date: dateAr(c.issued_at || new Date().toISOString().slice(0, 10)), expected_delivery: "", delivery_note: DELIVERY_NOTE,
@@ -187,6 +205,13 @@ export function drawContract(ctx: Ctx, d: ContractDesign, meta: { invoice: strin
     y += 22;
   };
 
+  // the amount box: its height depends on how many lines the amount in words takes
+  const cur = (d.currency || "USD").toUpperCase();
+  const words = (d.amount_words || "").trim() || amountInWords(d.amount, cur);
+  font(ctx, 600, 26);
+  const wordLines = words ? wrap(ctx, words, W - 300).slice(0, 2) : [];
+  const amountH = () => 100 + Math.max(1, wordLines.length) * 38;
+
   // body sizes shrink a little when the text is long, so everything stays on one page
   const specLines = d.specs.split("\n").map((s) => s.trim()).filter(Boolean);
   const termLines = d.show_terms ? d.terms.split("\n").map((s) => s.trim()).filter(Boolean) : [];
@@ -195,11 +220,11 @@ export function drawContract(ctx: Ctx, d: ContractDesign, meta: { invoice: strin
   const measure = () => {
     let h = 0;
     font(ctx, 600, sp); for (const s of specLines) h += wrap(ctx, s, W - 60).length * sp * 1.6 + 6;
-    h += 52 + 150 + 40;
+    h += 24 + amountH() + 52;
     if (termLines.length) { h += 52; font(ctx, 400, tp); termLines.forEach((s) => { h += wrap(ctx, `${s}`, W - 60).length * tp * 1.6 + 4; }); }
     return h;
   };
-  while (y + measure() > bottomLimit && sp > 20) { sp -= 1; tp = Math.max(16, tp - 0.6); }
+  while (y + measure() > bottomLimit && sp > 18) { sp -= 1; tp = Math.max(15, tp - 0.6); }
 
   heading("مواصفات التنفيذ");
   y += 12;
@@ -213,19 +238,31 @@ export function drawContract(ctx: Ctx, d: ContractDesign, meta: { invoice: strin
   }
   y += 24;
 
-  // amount band
-  const ah = d.amount_words ? 150 : 124;
-  const ag = ctx.createLinearGradient(0, y, 0, y + ah); ag.addColorStop(0, "#3f86cc"); ag.addColorStop(1, BLUE_D);
-  ctx.fillStyle = ag; rr(ctx, L, y, W, ah, 18); ctx.fill();
-  ctx.textAlign = "right"; ctx.fillStyle = "#fff"; font(ctx, 700, 26); ctx.fillText("المبلغ المستلم", R - 34, y + 50);
-  font(ctx, 600, 20); ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.fillText("من صاحب المشروع", R - 34, y + 86);
-  (ctx as any).direction = "ltr"; ctx.textAlign = "left"; ctx.fillStyle = "#fff";
-  const cur = (d.currency || "USD").toUpperCase(), sym = cur === "USD" ? "$" : "";
-  const amt = d.amount ? `${sym}${d.amount}` : "—";
-  font(ctx, 800, 64); ctx.fillText(amt, L + 34, y + 84);
-  const aw = ctx.measureText(amt).width; font(ctx, 700, 28); ctx.fillText(cur, L + 44 + aw, y + 84);
+  // amount (Hayah, 19 Dec 2026): written like a real contract, not a coloured banner: the figure in English
+  // digits with its currency in a framed box, and beside it the amount in Arabic words ending «فقط لا غير».
+  const ah = amountH();
+  ctx.fillStyle = "#fff"; rr(ctx, L, y, W, ah, 6); ctx.fill();
+  ctx.strokeStyle = INK; ctx.lineWidth = 2; rr(ctx, L, y, W, ah, 6); ctx.stroke();
+  ctx.strokeStyle = LINE; ctx.lineWidth = 1; rr(ctx, L + 7, y + 7, W - 14, ah - 14, 4); ctx.stroke();
+  ctx.textAlign = "right"; ctx.fillStyle = INK; font(ctx, 800, 28); ctx.fillText("المبلغ المستلم من صاحب المشروع:", R - 30, y + 54);
+  // the figure, left to right, in a box
+  const figure = d.amount ? `${d.amount} ${cur}` : "—";
+  (ctx as any).direction = "ltr";
+  font(ctx, 800, 40);
+  const fw = Math.max(260, ctx.measureText(figure).width + 50), fx = L + 30, fy = y + 18;
+  ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.strokeRect(fx, fy, fw, 58);
+  ctx.textAlign = "center"; ctx.fillStyle = INK; ctx.fillText(figure, fx + fw / 2, fy + 44);
   (ctx as any).direction = "rtl";
-  if (d.amount_words) { ctx.textAlign = "center"; font(ctx, 600, 22); ctx.fillStyle = "#fff"; ctx.fillText(d.amount_words, KW / 2, y + ah - 22); }
+  // the words, on a dotted line like a written form
+  ctx.textAlign = "right"; ctx.fillStyle = MUTED; font(ctx, 700, 24); ctx.fillText("المبلغ كتابةً:", R - 30, y + 116);
+  const lw2 = ctx.measureText("المبلغ كتابةً:").width;
+  ctx.fillStyle = INK; font(ctx, 600, 26);
+  (wordLines.length ? wordLines : [""]).forEach((l, i) => {
+    const ly = y + 116 + i * 38;
+    ctx.save(); ctx.strokeStyle = MUTED; ctx.lineWidth = 1.2; ctx.setLineDash([3, 5]);
+    ctx.beginPath(); ctx.moveTo(L + 30, ly + 10); ctx.lineTo(R - 42 - lw2, ly + 10); ctx.stroke(); ctx.restore();
+    ctx.fillText(l, R - 42 - lw2, ly);
+  });
   y += ah + 52;
 
   if (termLines.length) {

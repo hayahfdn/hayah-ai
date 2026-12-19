@@ -155,7 +155,7 @@ def sacrifice_plaque_data(db: Session, no: int) -> dict:
     return {"sacrifice_no": s.sacrifice_no, "donor_name": s.donor_name, "dedication": getattr(s, "dedication", None),
             "animal_type": s.animal_type, "intention": s.intention, "extras": s.extras,
             "order_date": s.order_date, "delivery_date": s.delivery_date,
-            "contractor_country": c.country if c else None}
+            "contractor_country": c.country if c else None, "shopify_order": s.shopify_order}
 
 
 def save_sacrifice_plaque(db: Session, no: int, fh: BinaryIO, *, mime_type: str | None, design: dict, actor: User,

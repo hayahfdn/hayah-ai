@@ -218,28 +218,34 @@ def order_summary(kind: str, number: int, db: Session = Depends(get_db), _: User
     add-ons, country, selling price, sales source, Shopify order number and the customer's phone with its
     country code. Selling price only: cost and profit never leave here, so Employees can use it."""
     from app.models import Contractor, Suqya
-    from app.services import well_types
 
     def money(v):
         return str(v) if v is not None else None
+
+    def phone(v):
+        """+44XXXXXXXXXX in E.164 -> spaced international form, e.g. "+44 7700 900123" (Hayah, 19 Dec 2026); anything unreadable stays as typed."""
+        import phonenumbers
+        try:
+            return phonenumbers.format_number(phonenumbers.parse(v, None), phonenumbers.PhoneNumberFormat.INTERNATIONAL) if v else v
+        except Exception:
+            return v
 
     if kind == "suqya":
         s = db.scalar(select(Suqya).where(Suqya.suqya_no == number))
         if not s:
             raise HTTPException(404, f"No suqya number {number}")
-        return {"kind": kind, "number": s.suqya_no, "main": f"سقيا ماء في الحرم · {s.quantity} عبوة",
+        return {"kind": kind, "number": s.suqya_no, "main": f"{s.quantity} عبوة" if s.quantity else None,  # quantity only (Hayah)
                 "extras": None, "country": "السعودية (مكة المكرمة)", "sale_price": money(s.sale_price),
                 "currency": s.currency or "USD", "sales_source": s.sales_source, "shopify_order": s.shopify_order,
-                "phone": s.customer_phone_e164 or s.customer_phone}
+                "phone": phone(s.customer_phone_e164) or s.customer_phone}
     rec = _order(db, kind, number)
     con = db.get(Contractor, rec.contractor_id) if rec.contractor_id else None
     if isinstance(rec, Project):
-        main = well_types.label(rec.well_type) or None
+        main = (rec.well_type or "").strip() or None  # the short type, e.g. «يدوي» (Hayah's example)
         price, country = rec.sale_amount, (con.country if con and con.country else rec.country)
     else:
-        intent = (rec.intention or "صدقة").strip()
-        main = f"ذبيحة {intent}" + (f" ({rec.animal_type})" if rec.animal_type else "")
+        main = (rec.animal_type or "").strip() or None  # the animal only, e.g. «خروف» (Hayah)
         price, country = rec.sale_price, (con.country if con else None)
     return {"kind": kind, "number": number, "main": main, "extras": rec.extras, "country": country,
             "sale_price": money(price), "currency": rec.currency or "USD", "sales_source": rec.sales_source,
-            "shopify_order": rec.shopify_order, "phone": rec.customer_phone_e164 or rec.customer_phone}
+            "shopify_order": rec.shopify_order, "phone": phone(rec.customer_phone_e164) or rec.customer_phone}

@@ -37,7 +37,7 @@ const money = (v: string | null) => {
 // Hayah's wording (19 Dec 2026) for the second term and the documentation line of a well.
 export const TERM_2 = "تتعهد مؤسسة حياة بتقديم توثيق لمراحل تنفيذ المشروع بالصور والفيديوهات.";
 const OLD_TERM_2 = "يُزوَّد صاحب المشروع بصور ومقطع فيديو للتنفيذ عند الانتهاء، عبر رقم الهاتف المسجل لدينا.";
-export const WELL_DOCS = "توثيق التنفيذ بالصور والفيديو، وشهادة وقفية باسم صاحب البئر";
+export const WELL_DOCS = "وشهادة وقفية باسم صاحب البئر";  // Hayah confirmed this exact wording (19 Dec 2026)
 const OLD_WELL_DOCS = "توثيق التنفيذ بالصور والفيديو، وشهادة وقفية باسم المتبرع";
 export const TITLE = "عقد تنفيذ مشروع";
 const OLD_TITLE = "عقد تنفيذ مشروع خيري";

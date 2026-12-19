@@ -190,7 +190,7 @@ export function iconFor(wellType: string | null | undefined): IconKey {
 
 // ---------------------------------------------------------------- prayers
 /** Hayah's wording (19 Dec 2026) for the neutral prayer under the name. */
-export const NEUTRAL_DUA = "اللهم تقبل هذه الصدقة الجارية واسقي أصحابها من أنهار الجنة";
+export const NEUTRAL_DUA = "اللهم تقبل هذه الصدقة الجارية واسقِ أصحابها من أنهار الجنة";
 export const DUAS: Record<DuaKind, { en: string; ar: string; short: string; long: string; sacrifice?: string }> = {
   living_m: {
     en: "Living, male", ar: "حي، ذكر", short: "حفظه الله",

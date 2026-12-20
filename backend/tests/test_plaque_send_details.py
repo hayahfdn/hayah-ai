@@ -82,3 +82,20 @@ def test_addons_one_word():
     assert short_item("Sheep add-on ×2") == "خروف ×2" and sheep_count(short_item("Sheep add-on ×2")) == 2
     assert short_item("لوحة إضافية") == "لوحة إضافية"
     assert shorten("خزان، إضافة سيراميك (مشروع 1633)") == "خزان, سيراميك"
+
+
+def test_plaque_working_copy_kept_on_server(client, seeded, mocks):
+    """Hayah (20 Dec 2026): the last change of a plaque is kept with the order until it is changed again."""
+    mgr = login(client, "manager@hayah.local")
+    r = client.post("/api/sacrifices", headers=mgr, json={"sacrifice_no": 6401, "donor_name": "أبو علي", "animal_type": "خروف"})
+    assert r.status_code == 201, r.text
+    assert client.get("/api/plaques/working/sacrifice/6401", headers=mgr).json() is None
+    d = {"template": "sacrifice_portrait", "name": "أبو علي", "flag": "tz", "short_dua": "حفظه الله"}
+    assert client.put("/api/plaques/working/sacrifice/6401", headers=mgr, json={"design": d}).status_code == 200
+    d2 = {**d, "flag": "pk"}
+    client.put("/api/plaques/working/sacrifice/6401", headers=mgr, json={"design": d2})
+    w = client.get("/api/plaques/working/sacrifice/6401", headers=mgr).json()
+    assert w["design"]["flag"] == "pk" and w["at"]
+    assert client.delete("/api/plaques/working/sacrifice/6401", headers=mgr).status_code == 204
+    assert client.get("/api/plaques/working/sacrifice/6401", headers=mgr).json() is None
+    assert client.get("/api/plaques/working/sacrifice/999999", headers=mgr).status_code == 404

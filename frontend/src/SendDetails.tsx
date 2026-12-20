@@ -4,7 +4,7 @@
 // customer's chat. Selling price only, so Employees can use it. Nothing is sent automatically.
 //  - phone: the share sheet with the plaque image and the text (pick WhatsApp, then the chat)
 //  - computer: WhatsApp opens with the text ready and the plaque image downloads to attach
-import { MouseEvent, useState } from "react";
+import { MouseEvent, useEffect, useRef, useState } from "react";
 import { api, Project } from "./api";
 import { EDITORS, useAuth } from "./App";
 import { useI18n } from "./i18n";
@@ -58,18 +58,53 @@ async function plaqueFile(kind: OrderKind, no: number | string): Promise<{ file:
   } catch { return { file: null, flags: [] }; }
 }
 
-/** The icon. kind + no is enough: it reads everything else when tapped. */
+type Mode = "both" | "image";
+type Ready = { files: File[]; text: string };
+
+const CopyIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h9" />
+  </svg>
+);
+
+/** Copies text inside the tap even though the details are read afterwards (Safari needs the promise form). */
+async function copyText(get: Promise<string>) {
+  const CI = (window as any).ClipboardItem;
+  if (CI && navigator.clipboard?.write) {
+    try { await navigator.clipboard.write([new CI({ "text/plain": get.then((t) => new Blob([t], { type: "text/plain" })) })]); return; } catch { /* below */ }
+  }
+  await navigator.clipboard.writeText(await get);
+}
+
+/** The icons. kind + no is enough: they read everything else when tapped.
+ *  WhatsApp icon (Hayah, 20 Dec 2026): a small choice, "plaque with the details" or "plaque only".
+ *  Copy icon: one tap copies the details (values only, one per line) to paste anywhere. */
 export default function SendDetails({ kind, no, big }: { kind: OrderKind; no: number | string; big?: boolean }) {
   const { t } = useI18n();
   const { can } = useAuth();
   const [busy, setBusy] = useState(false);
-  const [ready, setReady] = useState<{ files: File[]; text: string } | null>(null);
+  const [menu, setMenu] = useState(false);
+  const [ready, setReady] = useState<Ready | null>(null);
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: Event) => { if (!box.current?.contains(e.target as Node)) setMenu(false); };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [menu]);
   if (!can(...EDITORS)) return null;
   const label = `${t("sd_send")} ${no}`;
   const stop = (e: MouseEvent) => e.stopPropagation();
-  const share = (r: { files: File[]; text: string }) => (navigator as any).share(r.files.length ? { files: r.files, text: r.text } : { text: r.text });
-  const go = async (e: MouseEvent) => {
-    e.stopPropagation(); e.preventDefault();
+  const share = (r: Ready) => (navigator as any).share(r.files.length ? (r.text ? { files: r.files, text: r.text } : { files: r.files }) : { text: r.text });
+  const details = async () => {
+    const s = await api<Summary>(`/api/plaques/summary/${kind}/${no}`);
+    let country = kind === "suqya" ? s.country || "" : flagArabic(flagFor(s.country)) || s.country || "";
+    if (!country && kind !== "suqya") country = (await plaqueFile(kind, no)).flags.map(flagArabic).filter(Boolean).join(" و ");  // the plaque's flag
+    return detailsText(s, country);
+  };
+
+  const run = async (mode: Mode) => {
+    setMenu(false);
     if (busy) return;
     const nav: any = navigator;
     const phone = isPhoneDevice() && !!nav.share;
@@ -77,14 +112,23 @@ export default function SendDetails({ kind, no, big }: { kind: OrderKind; no: nu
       try { await share(ready); setReady(null); } catch (er: any) { if (er?.name !== "AbortError") toast(er.message); }
       return;
     }
+    const plaque = plaqueFile(kind, no);
+    // a computer, plaque only: the image goes on the clipboard inside the tap, ready to paste into WhatsApp
+    const clip = !phone && mode === "image" && (window as any).ClipboardItem && navigator.clipboard?.write
+      ? navigator.clipboard.write([new (window as any).ClipboardItem({ "image/png": plaque.then((p) => p.file || Promise.reject(new Error("no plaque"))) })]).then(() => true, () => false)
+      : Promise.resolve(false);
     // a computer: open the WhatsApp window inside the tap, then fill it in once the details are read
     const win = !phone ? window.open("about:blank", "_blank") : null;
     setBusy(true);
     try {
-      const [s, pl] = await Promise.all([api<Summary>(`/api/plaques/summary/${kind}/${no}`), plaqueFile(kind, no)]);
-      const country = kind === "suqya" ? s.country || "" : flagArabic(flagFor(s.country)) || s.country || pl.flags.map(flagArabic).filter(Boolean).join(" و ");
-      const text = detailsText(s, country);
+      const [s, pl] = await Promise.all([mode === "both" ? api<Summary>(`/api/plaques/summary/${kind}/${no}`) : Promise.resolve(null), plaque]);
+      let text = "";
+      if (s) {
+        const country = kind === "suqya" ? s.country || "" : flagArabic(flagFor(s.country)) || s.country || pl.flags.map(flagArabic).filter(Boolean).join(" و ");
+        text = detailsText(s, country);
+      }
       const files = pl.file ? [pl.file] : [];
+      if (mode === "image" && !files.length) throw new Error(t("sd_no_plaque"));
       if (phone) {
         const r = { files: files.length && nav.canShare?.({ files }) ? files : [], text };
         try { await share(r); }
@@ -94,16 +138,44 @@ export default function SendDetails({ kind, no, big }: { kind: OrderKind; no: nu
         }
         return;
       }
-      const link = `https://web.whatsapp.com/send?text=${encodeURIComponent(text)}`;
+      const link = text ? `https://web.whatsapp.com/send?text=${encodeURIComponent(text)}` : "https://web.whatsapp.com/";
       if (win) { win.opener = null; win.location.href = link; } else window.open(link, "_blank", "noopener");
-      if (pl.file) downloadBlob(pl.file, pl.file.name);
-      toast(pl.file ? t("sd_done_dl") : t("sd_done"));
+      if (mode === "image") {
+        if (await clip) toast(t("sd_img_copied"));
+        else { downloadBlob(pl.file!, pl.file!.name); toast(t("sd_img_dl")); }
+      } else {
+        if (pl.file) downloadBlob(pl.file, pl.file.name);
+        toast(pl.file ? t("sd_done_dl") : t("sd_done"));
+      }
     } catch (er: any) { win?.close(); toast(er.message); } finally { setBusy(false); }
   };
+
+  const copy = async (e: MouseEvent) => {
+    e.stopPropagation(); e.preventDefault();
+    try { await copyText(details()); toast(t("sd_copied")); } catch (er: any) { toast(er?.message || t("sd_copy_fail")); }
+  };
+
+  const open = (e: MouseEvent) => {
+    e.stopPropagation(); e.preventDefault();
+    if (ready) { run("both"); return; }
+    setMenu((m) => !m);
+  };
+  const pick = (mode: Mode) => (e: MouseEvent) => { e.stopPropagation(); e.preventDefault(); run(mode); };
   return (
-    <button type="button" className={`send-ico${ready ? " ready" : ""}${big ? " big" : ""}`} title={ready ? t("cert_tap_again") : `${label} · ${t("sd_help")}`}
-      aria-label={label} onClick={go} onDoubleClick={stop} onMouseDown={stop} disabled={busy}>
-      {busy ? <span aria-hidden="true">…</span> : <WaIcon />}
-    </button>
+    <span className="send-wrap" ref={box} onClick={stop} onDoubleClick={stop} onMouseDown={stop}>
+      <button type="button" className={`send-ico${ready ? " ready" : ""}${big ? " big" : ""}`} title={ready ? t("cert_tap_again") : `${label} · ${t("sd_help")}`}
+        aria-label={label} aria-haspopup="menu" aria-expanded={menu} onClick={open} disabled={busy}>
+        {busy ? <span aria-hidden="true">…</span> : <WaIcon />}
+      </button>
+      <button type="button" className={`send-ico copy-ico${big ? " big" : ""}`} title={`${t("sd_copy")} ${no}`} aria-label={`${t("sd_copy")} ${no}`} onClick={copy}>
+        <CopyIcon />
+      </button>
+      {menu && (
+        <span className="send-menu" role="menu">
+          <button type="button" role="menuitem" onClick={pick("both")}>{t("sd_both")}</button>
+          <button type="button" role="menuitem" onClick={pick("image")}>{t("sd_image")}</button>
+        </span>
+      )}
+    </span>
   );
 }

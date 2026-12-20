@@ -48,3 +48,26 @@ def test_summary_for_wells_sacrifices_and_suqya(client, seeded, mocks):
     s = client.get(f"/api/plaques/summary/suqya/{no}", headers=staff).json()
     assert s["main"] == "200 عبوة" and s["sale_price"] == "50.00"
     assert client.get("/api/plaques/summary/well/999999", headers=staff).status_code == 404
+
+
+def test_send_source_format():
+    """Hayah (20 Dec 2026): the source is one of ten names and never says Shopify."""
+    from app.services.sales_sources import send_source, unify
+    cases = {
+        "Shopify (Insta Ads · Gulf - Reels)": "Insta Ads", "Shopify (Insta Ads)": "Insta Ads", "Shopify (Instagram)": "Instagram",
+        "insta ads": "Insta Ads", "ads/ig": "Insta Ads", "ads": "Insta Ads", "IG": "Instagram",
+        "Shopify (Google)": "Google", "Shopify (Google Ads)": "Google Ads", "tiktok ads": "TikTok Ads", "Shopify (TikTok)": "TikTok",
+        "Shopify (Snapchat)": "Snap", "snap ads": "Snap Ads", "fb": "Facebook", "Facebook Ads": "Facebook Ads",
+        "Shopify": None, "": None, None: None, "customer referral": "Referral",
+    }
+    for raw, want in cases.items():
+        assert send_source(raw) == want, (raw, send_source(raw))
+    assert unify("Shopify (Google Ads)") == "Google"
+
+
+def test_shopify_paid_sources():
+    from app.services.shopify import sales_source
+    assert sales_source({"attrs": {"utm_source": "google", "utm_medium": "cpc"}}) == "Shopify (Google Ads)"
+    assert sales_source({"attrs": {}, "referrer": "https://www.google.com/", "landing": "/?gclid=abc"}) == "Shopify (Google Ads)"
+    assert sales_source({"attrs": {"utm_source": "tiktok", "utm_medium": "paid"}}) == "Shopify (TikTok Ads)"
+    assert sales_source({"attrs": {}, "referrer": "https://www.google.com/"}) == "Shopify (Google)"

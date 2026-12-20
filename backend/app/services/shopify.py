@@ -430,6 +430,7 @@ def country(value: str | None, known: list[str]) -> str | None:
     return COUNTRY_AR.get(v)
 
 
+PAID_MEDIUMS = {"cpc", "ppc", "cpm", "paid", "paid_social", "paidsocial", "paid-social", "paid_search", "ads", "ad", "display"}
 ORGANIC_MEDIUMS = {"", "social", "bio", "link_in_bio", "profile", "organic", "story", "post"}
 
 
@@ -454,6 +455,12 @@ def sales_source(o: dict) -> str:
         camp = (a.get("utm_campaign") or "").strip()
         camp = "" if "{{" in camp else camp
         return (f"Shopify (Insta Ads · {camp})" if camp else "Shopify (Insta Ads)")[:120]
+    # Hayah (20 Dec 2026): Google / TikTok / Snap / Facebook ads are told apart from the free visits too
+    landing = (o.get("landing") or "").lower()
+    if nice in ("Google", "TikTok", "Snapchat", "Facebook") and (
+            medium.lower() in PAID_MEDIUMS or (nice == "Google" and "gclid=" in landing)
+            or (nice == "TikTok" and "ttclid=" in landing) or (nice == "Snapchat" and "sccid=" in landing)):
+        return f"Shopify ({nice} Ads)"[:120]
     return f"Shopify ({nice})"[:120] if nice else "Shopify"
 
 

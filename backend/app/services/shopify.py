@@ -36,6 +36,7 @@ from sqlalchemy.orm import Session
 from app.integrations import shopify as api
 from app.models import PaymentStatus, Project, Sacrifice, ShopifyOrder, ShopifyOrderItem, Suqya, utcnow
 from app.services import addons
+from app.services import repeat_customers
 from app.services import addons as addons_svc  # "addons" is also a local list in build_units
 from app.services import phones
 from app.services import finance as fin
@@ -696,6 +697,7 @@ def _create_unit(db: Session, row: ShopifyOrder, o: dict, x: dict, cfg: dict, pa
             "sale_price": x["amount"], "currency": o["currency"][:3], "shopify_order": o["name"][:60], "sales_source": src,
             "dedication": f["dedication"], "notes": notes}, actor_label="Shopify")
         item.suqya_id = s.id
+        repeat_customers.mark_shopify(db, s)
         db.add(item)
         db.flush()
         return f"سقيا {s.suqya_no}"
@@ -706,6 +708,7 @@ def _create_unit(db: Session, row: ShopifyOrder, o: dict, x: dict, cfg: dict, pa
                 "payment_status": PaymentStatus.paid if paid else PaymentStatus.unpaid,
                 "extras": extras, "shopify_order": o["name"][:60], "dedication": f["dedication"], "notes": notes}
         p = psvc.create_project(db, data, actor=None, source="shopify")
+        repeat_customers.mark_shopify(db, p)
         item.project_id = p.id
         x["created_project"] = p
         label = f"well {p.well_id}"
@@ -718,6 +721,7 @@ def _create_unit(db: Session, row: ShopifyOrder, o: dict, x: dict, cfg: dict, pa
                 "shopify_order": o["name"][:60], "intention": f["intention"],
                 "dedication": f["dedication"], "notes": "\n".join(filter(None, [notes, f"Phone: {f['phone']}" if f["phone"] else None]))}
         sac = fin.create_sacrifice(db, data, actor=None, source="shopify")
+        repeat_customers.mark_shopify(db, sac)
         item.sacrifice_id = sac.id
         label = f"sacrifice {sac.sacrifice_no}"
         if well is not None:  # the sheep stays listed in the well's add-ons; its price is on the sacrifice only

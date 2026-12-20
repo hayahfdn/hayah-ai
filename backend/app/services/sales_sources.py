@@ -70,6 +70,11 @@ def send_source(raw: str | None, group: str | None = None) -> str | None:
     v = _clean(raw)
     v = re.sub(r"^shopify\s*\(?|\)$", "", v).strip()  # "shopify (insta ads · gulf)" -> "insta ads · gulf"
     head = v.split("·")[0].strip()
+    m = re.match(r"repeat(?:ed)?\s*/?\s*(.*)$", head)
+    if m:  # a returning customer (Hayah, 20 Dec 2026): «Repeated/<how they came this time>»
+        rest = m.group(1).strip()
+        shown = None if rest in ("", "website", "site", "direct", "web") else send_source(rest)
+        return "Repeated/" + (shown or "Website")
     if head in EMPTY:
         return None
     paid = bool(re.search(PAID_RE, head))
@@ -126,6 +131,12 @@ def unify(raw: str | None, gs: list[dict] | None = None, _idx: dict | None = Non
     inner = _inner(v)
     if inner in EMPTY:
         return UNKNOWN
+    if inner.startswith("repeated/"):  # a returning customer: the "repeated" group, else how they came this time
+        rest = inner.split("/", 1)[1].strip()
+        if "repeated" in idx:
+            return idx["repeated"]
+        if rest in idx:
+            return idx[rest]
     if inner.endswith(" ads") and inner[:-4] in idx:  # "google ads" joins Google unless the groups say otherwise
         return idx[inner[:-4]]
     # small spelling mistakes only (e.g. "reffral", "instagarm"); short words must match exactly

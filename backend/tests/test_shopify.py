@@ -253,3 +253,17 @@ def test_webhook_queues_only_the_fields_hayah_uses(client, shop):
         assert banned not in text
     assert "#2099" in text and "Test Donor" in text and "الإهداء" in text
     assert run_jobs()["failed"] == 0
+
+
+def test_returning_customer_marked_repeated(client, shop):
+    """Hayah (20 Dec 2026): a second order from the same phone is «Repeated/<source>»; items of one order are not."""
+    assert post_webhook(client, WELL_ORDER).status_code == 200
+    second = order(oid=5002, name="#2002", lines=[
+        line(21, "بئر ارتوازي عميق", 899, props={"رقم الهاتف (WhatsApp)": "+971 500000001"})])
+    assert post_webhook(client, second, wid="w2").status_code == 200
+    assert run_jobs()["failed"] == 0
+    first, sheep = client.get("/api/projects/1400", headers=shop).json(), client.get("/api/sacrifices", headers=shop).json()
+    assert "Repeated" not in (first["sales_source"] or "")
+    assert all("Repeated" not in (s["sales_source"] or "") for s in sheep)
+    again = client.get("/api/projects/1401", headers=shop).json()
+    assert again["sales_source"] == "Shopify (Repeated/Instagram)", again["sales_source"]

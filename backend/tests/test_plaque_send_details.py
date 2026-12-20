@@ -71,3 +71,14 @@ def test_shopify_paid_sources():
     assert sales_source({"attrs": {}, "referrer": "https://www.google.com/", "landing": "/?gclid=abc"}) == "Shopify (Google Ads)"
     assert sales_source({"attrs": {"utm_source": "tiktok", "utm_medium": "paid"}}) == "Shopify (TikTok Ads)"
     assert sales_source({"attrs": {}, "referrer": "https://www.google.com/"}) == "Shopify (Google)"
+
+
+def test_addons_one_word():
+    """Hayah (20 Dec 2026): add-ons are one word, without the product title or the project's name."""
+    from app.services.addons import short_item, shorten, sheep_count
+    assert short_item("إضافة سيراميك للبئر (بئر الأمل)") == "سيراميك"
+    assert short_item("Ceramic tiles (1633)") == "سيراميك"
+    assert short_item("إطعام الفقراء مع الذبيحة") == "إطعام"
+    assert short_item("Sheep add-on ×2") == "خروف ×2" and sheep_count(short_item("Sheep add-on ×2")) == 2
+    assert short_item("لوحة إضافية") == "لوحة إضافية"
+    assert shorten("خزان، إضافة سيراميك (مشروع 1633)") == "خزان, سيراميك"

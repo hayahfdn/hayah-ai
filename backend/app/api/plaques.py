@@ -218,6 +218,7 @@ def order_summary(kind: str, number: int, db: Session = Depends(get_db), _: User
     add-ons, country, selling price, sales source, Shopify order number and the customer's phone with its
     country code. Selling price only: cost and profit never leave here, so Employees can use it."""
     from app.models import Contractor, Suqya
+    from app.services import addons
     from app.services.sales_sources import send_source
 
     def money(v):
@@ -247,6 +248,6 @@ def order_summary(kind: str, number: int, db: Session = Depends(get_db), _: User
     else:
         main = (rec.animal_type or "").strip() or None  # the animal only, e.g. «خروف» (Hayah)
         price, country = rec.sale_price, (con.country if con else None)
-    return {"kind": kind, "number": number, "main": main, "extras": rec.extras, "country": country,
+    return {"kind": kind, "number": number, "main": main, "extras": addons.shorten(rec.extras), "country": country,
             "sale_price": money(price), "currency": rec.currency or "USD", "sales_source": send_source(rec.sales_source, rec.source_group),
             "shopify_order": rec.shopify_order, "phone": phone(rec.customer_phone_e164) or rec.customer_phone}

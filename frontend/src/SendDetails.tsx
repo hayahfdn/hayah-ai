@@ -35,13 +35,26 @@ const phoneText = (p: string | null) => {
 };
 
 /** The message (Hayah, 19 Dec 2026): values only, one per line, in this order; an empty item is left out.
- *    number / type / (add-ons) / country / price / source / #Shopify / phone */
+ *    number / type / (add-ons) / country (from the plaque's flag) / price / source / #Shopify / phone */
 export function detailsText(s: Summary, country: string): string {
   const LRM = "\u200E";  // keeps +44… and #1444 reading left to right inside an Arabic message
   const shop = orderLabel(s.shopify_order), tel = phoneText(s.phone);
   return [String(s.number), s.main || "", (s.extras || "").replace(/\s*,\s*/g, "، "), country, price(s.sale_price, s.currency),
     s.sales_source || "", shop ? LRM + shop : "", tel ? LRM + tel : ""]
     .map((v) => v.trim()).filter((v) => v && v !== LRM).join("\n");
+}
+
+/** Hayah (20 Dec 2026): the country is always there, read from the flag(s) on the plaque; the order's country only if the plaque has none. */
+function countryOf(kind: OrderKind, s: Summary, flags: string[]): string {
+  if (kind === "suqya") return s.country || "";
+  return flags.map(flagArabic).filter(Boolean).join(" و ") || flagArabic(flagFor(s.country)) || s.country || "";
+}
+
+async function plaqueFlags(kind: OrderKind, no: number | string): Promise<string[]> {
+  try {
+    const d = kind === "well" ? await latestWellDesign(await api<Project>(`/api/projects/${no}`)) : await latestSacrificeDesign(no);
+    return allFlags(d);
+  } catch { return []; }
 }
 
 async function plaqueFile(kind: OrderKind, no: number | string): Promise<{ file: File | null; flags: string[] }> {
@@ -98,9 +111,7 @@ export default function SendDetails({ kind, no, big }: { kind: OrderKind; no: nu
   const share = (r: Ready) => (navigator as any).share(r.files.length ? (r.text ? { files: r.files, text: r.text } : { files: r.files }) : { text: r.text });
   const details = async () => {
     const s = await api<Summary>(`/api/plaques/summary/${kind}/${no}`);
-    let country = kind === "suqya" ? s.country || "" : flagArabic(flagFor(s.country)) || s.country || "";
-    if (!country && kind !== "suqya") country = (await plaqueFile(kind, no)).flags.map(flagArabic).filter(Boolean).join(" و ");  // the plaque's flag
-    return detailsText(s, country);
+    return detailsText(s, countryOf(kind, s, kind === "suqya" ? [] : await plaqueFlags(kind, no)));
   };
 
   const run = async (mode: Mode) => {
@@ -124,8 +135,7 @@ export default function SendDetails({ kind, no, big }: { kind: OrderKind; no: nu
       const [s, pl] = await Promise.all([mode === "both" ? api<Summary>(`/api/plaques/summary/${kind}/${no}`) : Promise.resolve(null), plaque]);
       let text = "";
       if (s) {
-        const country = kind === "suqya" ? s.country || "" : flagArabic(flagFor(s.country)) || s.country || pl.flags.map(flagArabic).filter(Boolean).join(" و ");
-        text = detailsText(s, country);
+        text = detailsText(s, countryOf(kind, s, pl.flags));
       }
       const files = pl.file ? [pl.file] : [];
       if (mode === "image" && !files.length) throw new Error(t("sd_no_plaque"));

@@ -80,7 +80,7 @@ def test_webhook_creates_well_with_dedication_price_and_addons(client, shop):
     assert w["well_type"] == "عميق" and w["shopify_order"] == "#2001"
     assert w["payment_status"] == "paid" and w["sales_source"] == "Shopify (Instagram)" and w["source_group"] == "Instagram"
     assert w["customer_phone"] == "+971 500000001" and w["order_date"] == "2026-11-18"
-    assert "خزان مياه إضافي" in w["extras"] and w["cost"] is None
+    assert w["extras"] == "خزان, خروف" and w["cost"] is None
     orders = client.get("/api/shopify/orders", headers=shop).json()
     assert orders[0]["status"] == "imported" and orders[0]["well_ids"] == [1400]
 

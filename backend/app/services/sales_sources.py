@@ -57,6 +57,33 @@ def _inner(v: str) -> str:
     return v.split("·")[0].strip()
 
 
+# Hayah (20 Dec 2026): in the WhatsApp details the source is one of these ten, never the word "Shopify".
+SEND_PLATFORMS = [("Instagram", r"insta|instagram|\big\b"), ("Facebook", r"facebook|\bfb\b|\bmeta\b"),
+                  ("Google", r"google|gclid"), ("TikTok", r"tik ?tok|ttclid"), ("Snap", r"snap")]
+PAID_RE = r"\bads?\b|\bpaid|\bcpc\b|\bppc\b|\bcpm\b|sponsored|gclid|ttclid|sccid"
+
+
+def send_source(raw: str | None, group: str | None = None) -> str | None:
+    """The source as Hayah writes it in the WhatsApp details: Instagram, Insta Ads, Google, Google Ads, TikTok,
+    TikTok Ads, Snap, Snap Ads, Facebook, Facebook Ads. "Shopify" is never shown. A source on none of those
+    platforms (e.g. Referral) shows its unified name; an empty one shows nothing."""
+    v = _clean(raw)
+    v = re.sub(r"^shopify\s*\(?|\)$", "", v).strip()  # "shopify (insta ads · gulf)" -> "insta ads · gulf"
+    head = v.split("·")[0].strip()
+    if head in EMPTY:
+        return None
+    paid = bool(re.search(PAID_RE, head))
+    for name, pat in SEND_PLATFORMS:
+        if re.search(pat, head):
+            return ("Insta Ads" if name == "Instagram" else f"{name} Ads") if paid else name
+    if head in {"ads", "ad"} or (group or "") == "Insta Ads":
+        return "Insta Ads"  # a bare "ads" has always meant Instagram ads (the default groups)
+    g = group or unify(raw)
+    if g and g not in (OTHER, UNKNOWN):
+        return g
+    return None if "shopify" in head else (raw or "").strip() or None
+
+
 def groups(db: Session) -> list[dict]:
     return get_setting(db, SETTING).get("groups") or DEFAULT_GROUPS
 
@@ -99,6 +126,8 @@ def unify(raw: str | None, gs: list[dict] | None = None, _idx: dict | None = Non
     inner = _inner(v)
     if inner in EMPTY:
         return UNKNOWN
+    if inner.endswith(" ads") and inner[:-4] in idx:  # "google ads" joins Google unless the groups say otherwise
+        return idx[inner[:-4]]
     # small spelling mistakes only (e.g. "reffral", "instagarm"); short words must match exactly
     if len(inner) >= 5:
         close = difflib.get_close_matches(inner, [k for k in idx if len(k) >= 5], n=1, cutoff=0.84)

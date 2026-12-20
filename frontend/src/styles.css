@@ -1211,6 +1211,14 @@ button.shop-no:hover, button.shop-no:focus-visible { background: #1f7a3d; color:
 .send-ico.big svg { width: 18px; height: 18px; }
 @media (max-width: 640px) { .send-ico { width: 32px; height: 32px; min-height: 32px; } .send-ico svg { width: 18px; height: 18px; } }
 .no-cell .send-ico { margin-inline-start: 0; }
+.send-wrap { position: relative; display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; margin-inline-start: 4px; }
+.send-wrap .send-ico { margin-inline-start: 0; }
+.send-ico.copy-ico { color: #33507a; background: #e8eef7; }
+.send-ico.copy-ico:hover, .send-ico.copy-ico:focus-visible { background: #33507a; color: #fff; }
+.send-menu { position: absolute; top: calc(100% + 6px); inset-inline-start: 0; z-index: 40; display: flex; flex-direction: column; min-width: 180px;
+  background: #fff; border: 1px solid #d9e2ec; border-radius: 10px; box-shadow: 0 8px 24px rgba(15,30,60,.16); padding: 4px; }
+.send-menu button { all: unset; box-sizing: border-box; padding: 9px 12px; border-radius: 7px; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; color: #1d2b3a; }
+.send-menu button:hover, .send-menu button:focus-visible { background: #e3f5ea; }
 /* the important plaque fields side by side at the top (Hayah, 19 Dec 2026) */
 .tool-rows.key-fields { padding: 10px; margin-bottom: 10px; border-radius: 10px; background: var(--brand-soft); }
 .key-card { margin-bottom: 14px; }

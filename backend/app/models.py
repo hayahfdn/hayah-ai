@@ -825,3 +825,17 @@ class TeamAssignment(Base):
     assigned_by: Mapped[str | None] = mapped_column(String(200))
     assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     note: Mapped[str | None] = mapped_column(Text)
+
+
+class PlaqueWorking(Base):
+    """The plaque of an order exactly as it was last changed in the designer (Hayah, 20 Dec 2026), kept on the
+    server so every device, the preview and the WhatsApp send use it until it is changed again. One per order;
+    each change overwrites it. Saved versions (plaque_versions) are separate and never overwritten."""
+    __tablename__ = "plaque_working"
+    __table_args__ = (UniqueConstraint("kind", "record_id", name="uq_plaque_working_order"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10))  # well | sacrifice
+    record_id: Mapped[int] = mapped_column(index=True)  # projects.id or sacrifices.id
+    design: Mapped[dict] = mapped_column(JSONB, default=dict)
+    updated_by: Mapped[str | None] = mapped_column(String(200))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

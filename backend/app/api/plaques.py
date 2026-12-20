@@ -1,4 +1,5 @@
 """Sacrifice plaques (well plaques live under /api/projects/{well_id}/plaques)."""
+import json
 import shutil
 import tempfile
 
@@ -6,7 +7,7 @@ from fastapi import APIRouter, Depends, File, Form, UploadFile
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.deps import MANAGERS, PROJECT_CREATORS, require_roles
+from app.deps import ALL_ROLES, MANAGERS, PROJECT_CREATORS, require_roles
 from app.models import User
 from app.services import plaques as svc
 
@@ -75,6 +76,47 @@ def for_order(kind: str, number: int, db: Session = Depends(get_db), _: User = E
     rec = _order(db, kind, number)
     pl = flow.get_plaque(db, rec)
     return flow.row(db, pl, rec, versions=True) if pl else None
+
+
+# ---------------- the plaque as last changed (Hayah, 20 Dec 2026) ----------------
+class WorkingIn(BaseModel):
+    design: dict
+
+
+def _working(db: Session, kind: str, number: int):
+    from app.models import PlaqueWorking
+    rec = _order(db, kind, number)
+    return rec, db.scalar(select(PlaqueWorking).where(PlaqueWorking.kind == kind, PlaqueWorking.record_id == rec.id))
+
+
+@router.get("/working/{kind}/{number}")
+def get_working(kind: str, number: int, db: Session = Depends(get_db), _: User = Depends(require_roles(ALL_ROLES))):
+    """The plaque exactly as it was last changed (null when it was never changed after its last save)."""
+    _, w = _working(db, kind, number)
+    return {"design": w.design, "at": w.updated_at.isoformat(), "by": w.updated_by} if w else None
+
+
+@router.put("/working/{kind}/{number}")
+def put_working(kind: str, number: int, body: WorkingIn, db: Session = Depends(get_db), user: User = EDITORS):
+    from app.models import PlaqueWorking, utcnow
+    if len(json.dumps(body.design)) > 3_000_000:
+        raise HTTPException(413, "The plaque design is too large")
+    rec, w = _working(db, kind, number)
+    if not w:
+        w = PlaqueWorking(kind=kind, record_id=rec.id)
+        db.add(w)
+    w.design, w.updated_by, w.updated_at = body.design, user.full_name, utcnow()
+    db.commit()
+    return {"at": w.updated_at.isoformat()}
+
+
+@router.delete("/working/{kind}/{number}", status_code=204)
+def drop_working(kind: str, number: int, db: Session = Depends(get_db), _: User = EDITORS):
+    _, w = _working(db, kind, number)
+    if w:
+        db.delete(w)
+        db.commit()
+    return Response(status_code=204)
 
 
 @router.post("/order/{kind}/{number}", status_code=201)

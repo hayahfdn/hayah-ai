@@ -18,7 +18,7 @@ import { FONTS } from "./fonts";
 import * as I from "../icons";
 import { MissingList, PlaqueActions, PlaqueRow, PlaqueStatusBadge, PlaqueWhatsApp } from "./flow";
 import { wellTypeLabel } from "../wellTypes";
-import { draftKey as keyFor, newest } from "./latest";
+import { draftKey as keyFor, getWorking, newest, Working } from "./latest";
 import SendDetails from "../SendDetails";
 
 type Kind = "well" | "sacrifice";
@@ -74,8 +74,9 @@ export default function PlaqueDesigner({ kind = "well" }: { kind?: Kind }) {
   const loadFlow = () => api<PlaqueRow | null>(`/api/plaques/order/${kind}/${id}`).then((f) => { setFlow(f); return f; }).catch(() => { setFlow(null); return null; });
   // The design to start from: the approved plaque, else the employee's latest saved version,
   // else a fresh design from the order (an automatic draft holds only what the order says).
-  const startFrom = (rec: any, list: Saved[], f: PlaqueRow | null) => {
-    const n = newest(kind, id!, f, list);
+  const startFrom = (rec: any, list: Saved[], f: PlaqueRow | null, w: Working) => {
+    const n = newest(kind, id!, f, list, false, w);
+    hasWorking.current = !!w;
     const server = n?.local ? newest(kind, id!, f, list, true) : n;
     if (!n?.local) localStorage.removeItem(draftKey);
     setRestored(!!n?.local);
@@ -86,29 +87,47 @@ export default function PlaqueDesigner({ kind = "well" }: { kind?: Kind }) {
     });
     ready.current = true;
   };
+  // Hayah (20 Dec 2026): the last change is also kept on the server, with the order, until it is changed again:
+  // every device, the project page and the WhatsApp send then use exactly this plaque.
+  const hasWorking = useRef(false);
+  const lastPut = useRef("");
   useEffect(() => {
     if (!ready.current || !draftKey) return;
     const h = window.setTimeout(() => {
+      const js = JSON.stringify(d), same = js === baseline.current;
       try {
-        if (JSON.stringify(d) === baseline.current) localStorage.removeItem(draftKey);
+        if (same) localStorage.removeItem(draftKey);
         else localStorage.setItem(draftKey, JSON.stringify({ design: d, at: new Date().toISOString() }));
       } catch { /* storage full or blocked */ }
-    }, 300);
+      if (js === lastPut.current) return;
+      lastPut.current = js;
+      if (same) {
+        if (hasWorking.current) api(`/api/plaques/working/${kind}/${id}`, { method: "DELETE" }).then(() => { hasWorking.current = false; }).catch(() => {});
+      } else {
+        api(`/api/plaques/working/${kind}/${id}`, { method: "PUT", body: { design: d } }).then(() => { hasWorking.current = true; }).catch(() => { lastPut.current = ""; });
+      }
+    }, 800);
     return () => window.clearTimeout(h);
   }, [d, draftKey]);
-  const dropLocal = () => { if (draftKey) localStorage.removeItem(draftKey); setRestored(false); };
+  const dropLocal = () => {
+    if (draftKey) localStorage.removeItem(draftKey);
+    setRestored(false);
+    if (hasWorking.current) { hasWorking.current = false; api(`/api/plaques/working/${kind}/${id}`, { method: "DELETE" }).catch(() => {}); }
+  };
   const load = (first = false) => {
     if (!id) return;
     if (kind === "well") {
-      Promise.all([api<Project>(`/api/projects/${id}`), api<Saved[]>(`/api/projects/${id}/plaques`).catch(() => [] as Saved[]), loadFlow()])
-        .then(([p, list, f]) => {
+      Promise.all([api<Project>(`/api/projects/${id}`), api<Saved[]>(`/api/projects/${id}/plaques`).catch(() => [] as Saved[]), loadFlow(),
+        first ? getWorking("well", id) : Promise.resolve(null)])
+        .then(([p, list, f, w]) => {
           setRecord(p); setSaved(list);
-          if (first) startFrom(p, list, f);
+          if (first) startFrom(p, list, f, w);
         }).catch((e) => setError(e.message));
     } else {
-      Promise.all([api<{ sacrifice: any; saved: Saved[] }>(`/api/plaques/sacrifices/${id}`), loadFlow()]).then(([r, f]) => {
+      Promise.all([api<{ sacrifice: any; saved: Saved[] }>(`/api/plaques/sacrifices/${id}`), loadFlow(),
+        first ? getWorking("sacrifice", id) : Promise.resolve(null)]).then(([r, f, w]) => {
         setRecord(r.sacrifice); setSaved(r.saved);
-        if (first) startFrom(r.sacrifice, [], f);
+        if (first) startFrom(r.sacrifice, [], f, w);
       }).catch((e) => setError(e.message));
     }
   };

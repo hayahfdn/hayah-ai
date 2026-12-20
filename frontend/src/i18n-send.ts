@@ -10,7 +10,7 @@ export const sendEn: Record<string, string> = {
   sd_img_copied: "WhatsApp opened and the plaque image is copied: paste it in the chat.",
   sd_img_dl: "WhatsApp opened. The plaque image downloaded: attach it, then choose the chat.",
   sd_no_plaque: "The plaque image could not be made.",
-  pl_restored: "Your last changes, not saved yet, were brought back.", pl_restored_drop: "Undo them",
+  pl_restored: "This is the plaque as it was last changed (kept with the order until it is changed again).", pl_restored_drop: "Go back to the last saved version",
   pl_anon_line: "On the plaque under «فاعل خير»:",
 };
 export const sendAr: Record<string, string> = {
@@ -24,6 +24,6 @@ export const sendAr: Record<string, string> = {
   sd_img_copied: "فُتح واتساب وصورة اللوحة منسوخة: الصقها في المحادثة.",
   sd_img_dl: "فُتح واتساب. نزلت صورة اللوحة: أرفقها ثم اختر المحادثة.",
   sd_no_plaque: "تعذّر تجهيز صورة اللوحة.",
-  pl_restored: "رجعت آخر تعديلاتك التي لم تُحفظ بعد.", pl_restored_drop: "تراجع عنها",
+  pl_restored: "هذه اللوحة كما عُدّلت آخر مرة، محفوظة مع الطلب إلى أن تُغيَّر مرة أخرى.", pl_restored_drop: "الرجوع لآخر نسخة محفوظة",
   pl_anon_line: "يُكتب على اللوحة تحت «فاعل خير»:",
 };

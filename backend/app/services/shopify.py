@@ -36,6 +36,7 @@ from sqlalchemy.orm import Session
 from app.integrations import shopify as api
 from app.models import PaymentStatus, Project, Sacrifice, ShopifyOrder, ShopifyOrderItem, Suqya, utcnow
 from app.services import addons
+from app.services import addons as addons_svc  # "addons" is also a local list in build_units
 from app.services import phones
 from app.services import finance as fin
 from app.services import projects as psvc
@@ -626,7 +627,7 @@ def _plan(db: Session, row: ShopifyOrder, o: dict, cfg: dict) -> tuple[list[dict
         for i in range(li["quantity"]):
             x = matches[i % len(matches)]
             x["amount"] += net
-            x["extras"].append(li["title"] + (f" ({li['variant_title']})" if li.get("variant_title") else ""))
+            x["extras"].append(addons_svc.short_item(li["title"] + (f" ({li['variant_title']})" if li.get("variant_title") else "")))
         if (li["id"], 1) not in have:
             db.add(ShopifyOrderItem(order_id=row.id, line_item_id=li["id"], unit=1, title=li["title"][:300], kind="addon",
                                     amount=net * li["quantity"]))
@@ -722,7 +723,7 @@ def _create_unit(db: Session, row: ShopifyOrder, o: dict, x: dict, cfg: dict, pa
         if well is not None:  # the sheep stays listed in the well's add-ons; its price is on the sacrifice only
             listed, n = addons.split(well.extras), len(addons.linked(db, well))
             if addons.sheep_count(well.extras) != n:
-                listed = [e for e in listed if not addons.is_sheep(e)] + [li["title"] if n == 1 else f"{li['title']} ×{n}"]
+                listed = [e for e in listed if not addons.is_sheep(e)] + [addons.short_item(li["title"]) if n == 1 else f"{addons.short_item(li['title'])} ×{n}"]
             psvc.update_project(db, well, {"notes": ((well.notes or "") + f"\n{li['title']} add-on: sacrifice {sac.sacrifice_no}").strip(),
                                            "extras": addons.join(listed)}, actor=None, source="shopify")
     db.add(item)

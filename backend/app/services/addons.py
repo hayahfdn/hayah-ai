@@ -33,6 +33,34 @@ _SPLIT = re.compile(r"\s*[,،;+]\s*")
 _QTY = re.compile(r"^(.*?)\s*(?:[×x*]\s*(\d+)|\((\d+)\))$")
 
 
+# Hayah (20 Dec 2026): an add-on is one word (سيراميك، إطعام …), never the product title or the project's name.
+ADDON_WORDS: dict[str, list[str]] = {
+    "سيراميك": ["سيراميك", "ceramic", "tile"],
+    "خزان": ["خزان", "tank"],
+    "إطعام": ["إطعام", "اطعام", "feeding", "food", "meal"],
+    "خروف": ["خروف", "خاروف", "sheep", "lamb"],
+}
+
+
+def short_item(token: str, extra_words: list[str] | None = None) -> str:
+    """'إضافة سيراميك للبئر (بئر الأمل)' -> 'سيراميك'; 'Sheep add-on ×2' -> 'خروف ×2'. Unknown items stay as they are."""
+    name, qty = _name_qty(token)
+    if qty > 50:  # "(1633)" is a project number, not a count
+        name, qty = token.strip(), 1
+    low = name.lower()
+    for w in extra_words or []:
+        if w and w.lower() in low:
+            return w if qty == 1 else f"{w} ×{qty}"
+    for word, keys in ADDON_WORDS.items():
+        if any(k in low for k in keys):
+            return word if qty == 1 else f"{word} ×{qty}"
+    return token.strip()
+
+
+def shorten(text: str | None, extra_words: list[str] | None = None) -> str | None:
+    return join([short_item(t, extra_words) for t in split(text)]) if text else text
+
+
 def split(text: str | None) -> list[str]:
     return [t.strip() for t in _SPLIT.split(text or "") if t.strip()]
 

@@ -648,7 +648,7 @@ class Plaque(Base):
     status: Mapped[PlaqueStatus] = mapped_column(_enum(PlaqueStatus, "plaque_status"), default=PlaqueStatus.draft, index=True)
     missing: Mapped[list] = mapped_column(JSONB, default=list)  # e.g. ["name", "gender_state"]
     honoree_gender: Mapped[str | None] = mapped_column(String(10))  # male | female | group
-    honoree_state: Mapped[str | None] = mapped_column(String(10))   # living | deceased
+    honoree_state: Mapped[str | None] = mapped_column(String(10))   # living | deceased | mixed (a group of both)
     anonymous: Mapped[bool] = mapped_column(Boolean, default=False)  # فاعل خير
     dua_kind: Mapped[str | None] = mapped_column(String(20))
     current_version_id: Mapped[int | None] = mapped_column(ForeignKey("plaque_versions.id", use_alter=True, name="fk_plaques_current_version"))

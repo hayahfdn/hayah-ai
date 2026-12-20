@@ -10,7 +10,8 @@ def test_neutral_prayer_picked_by_an_employee_needs_no_gender(client, seeded, mo
     assert "gender_state" in pl["missing"]
     assert _save(client, staff, 7301, {"name": "سامر", "dua_kind": "neutral", "dua_sure": True}).status_code == 201
     pl = client.get(f"/api/plaques/{pl['id']}", headers=staff).json()
-    assert "gender_state" not in pl["missing"] and pl["anonymous"]
+    assert "gender_state" not in pl["missing"] and not pl["anonymous"]  # a group of living and deceased (20 Dec 2026)
+    assert pl["honoree_gender"] == "group" and pl["honoree_state"] == "mixed"
     # the neutral prayer chosen automatically (not sure) still asks an employee to confirm
     pl2 = _new_well(client, staff, 7302, customer_name="سامر")
     assert _save(client, staff, 7302, {"name": "سامر", "dua_kind": "neutral", "dua_sure": False}).status_code == 201

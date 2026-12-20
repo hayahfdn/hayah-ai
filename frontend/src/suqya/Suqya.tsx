@@ -11,7 +11,7 @@ import { ErrorBox, Field, toast } from "../ui";
 import { PhoneField } from "../PhoneField";
 import { NumberEditButton } from "../Renumber";
 import { WaPhoneIcon } from "../WaPhone";
-import { NEUTRAL_DUA, splitDua } from "../plaque/render";
+import { splitDua } from "../plaque/render";
 import OpenIcon from "../OpenIcon";
 import SendDetails from "../SendDetails";
 import DesignerTabs from "../plaque/DesignerTabs";
@@ -22,7 +22,8 @@ import * as I from "../icons";
 import { defaultTemplate, designFor, designToSave, PH, templateOf, drawSuqya, loadSuqyaAssets, SH, SuqyaDesign, SuqyaOrder, suqyaPng, SW } from "./render";
 
 // Hayah (19 Dec 2026): seven prayers only; «تقبل الله منه/منها/منهم» are gone.
-export const DUAS = ["حفظه الله", "حفظها الله", "حفظهم الله", "رحمه الله", "رحمها الله", "رحمهم الله", NEUTRAL_DUA];
+// Hayah (20 Dec 2026): the line under the name is one of these six, nothing (a group of living and deceased), or #Shopify for فاعل خير.
+export const DUAS = ["حفظه الله", "حفظها الله", "حفظهم الله", "رحمه الله", "رحمها الله", "رحمهم الله"];
 type Bg = { id: string; name: string; src: string; builtin: boolean };
 type OrderForm = Pick<SuqyaOrder, "order_date" | "quantity" | "donor_name" | "dua" | "customer_name" | "customer_phone" | "customer_phone_country" | "sale_price" | "notes">;
 const pickForm = (o: SuqyaOrder): OrderForm => ({ order_date: o.order_date, quantity: o.quantity, donor_name: o.donor_name, dua: o.dua,

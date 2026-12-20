@@ -11,7 +11,7 @@ import {
   exportPdf, exportPng, fileToSmallDataUrl, flagArabic, FLAGS, GRIDS, IconKey, loadAssets, normIcon, MAIN_FLAG_COUNT, Occasion,
   OCCASIONS, SACRIFICE_DUA_KINDS, SacrificeDesign, sizeLabel, SIZES, SizeKey, WELL_DUA_KINDS, WELL_ICONS, WELL_TYPES, WellDesign,
   DUAS, Align, textStyle, Assets, imageBox, imageLibrary, LibraryImage, allFlags, MAX_EXTRA_FLAGS,
-  anonLine, isAnonName, normDesign, normDuaKind,
+  anonLine, isAnonName, normDesign, normDuaKind, SHORT_DUAS,
 } from "./render";
 import DesignerTabs from "./DesignerTabs";
 import { FONTS } from "./fonts";
@@ -286,13 +286,25 @@ export default function PlaqueDesigner({ kind = "well" }: { kind?: Kind }) {
       </div>}
     </>
   );
-  const duaSelect = (kinds: DuaKind[]) => (
+  // Hayah (20 Dec 2026): the short line under the name is only one of the six prayers, nothing (a group of living
+  // and deceased), or the Shopify number for «فاعل خير».
+  const anonNo = anonLine(record?.shopify_order);
+  const shortChoices = [...SHORT_DUAS, ...(anonNo ? [anonNo] : [])];
+  const curShort = (d.short_dua || "").trim();
+  const duaSelect = (kinds: DuaKind[]) => (<>
     <Field label={t("pl_dua_kind")}>
       <select value={normDuaKind(d.dua_kind)} onChange={(e) => setDua(e.target.value as DuaKind)}>
         {kinds.map((k) => <option key={k} value={k}>{L(DUAS[k])}</option>)}
       </select>
     </Field>
-  );
+    <Field label={t("pl_short_dua")}>
+      <select value={curShort} onChange={(e) => set("short_dua", e.target.value)}>
+        <option value="">{t("pl_short_none")}</option>
+        {shortChoices.map((x) => <option key={x} value={x} dir="rtl">{x}</option>)}
+        {curShort && !shortChoices.includes(curShort) && <option value={curShort}>{curShort}</option>}
+      </select>
+    </Field>
+  </>);
 
   return (
     <>
@@ -462,7 +474,6 @@ function WellFields({ d, set, input, flagSelect, duaSelect, upload }: FieldProps
       <div className="field wide"><label>{t("pl_name")}</label><MultiLine value={d.name} onChange={(v) => set("name", v)} /></div>
       <Field label={t("pl_project_no")}>{input("well_id", d.well_id, "ltr")}</Field>
       {duaSelect}
-      <div className="field wide"><label>{t("pl_short_dua")}</label><MultiLine value={d.short_dua} onChange={(v) => set("short_dua", v)} /></div>
       {flagSelect}
     </div>
     <div className="tool-rows">
@@ -535,8 +546,6 @@ function SacrificeFields({ d, setD, set, input, flagSelect, duaSelect, upload, L
       <div className="field wide"><label>{t("pl_name")}</label><MultiLine value={d.name} onChange={(v) => set("name", v)} /></div>
       <Field label={t("pl_sac_no")}>{input("sacrifice_no", d.sacrifice_no, "ltr")}</Field>
       {duaSelect}
-      <div className="field wide"><label>{t("pl_short_dua")}</label><MultiLine value={d.short_dua} onChange={(v) => set("short_dua", v)} />
-        <span className="hint muted">{t("pl_short_dua_hint")}</span></div>
       {flagSelect}
     </div>
     <div className="tool-rows">

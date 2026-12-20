@@ -100,3 +100,25 @@ def test_plaque_working_copy_kept_on_server(client, seeded, mocks):
     assert client.delete("/api/plaques/working/sacrifice/6401", headers=mgr).status_code == 204
     assert client.get("/api/plaques/working/sacrifice/6401", headers=mgr).json() is None
     assert client.get("/api/plaques/working/sacrifice/999999", headers=mgr).status_code == 404
+
+
+def test_returning_customer_source(client, seeded, mocks):
+    """Hayah (20 Dec 2026): a customer who ordered before shows «Repeated/<source>»."""
+    from app.services.sales_sources import send_source, unify
+    assert send_source("Shopify (Repeated/Insta Ads · Gulf)") == "Repeated/Insta Ads"
+    assert send_source("Shopify (Repeated/Website)") == "Repeated/Website"
+    assert send_source("Repeated") == "Repeated/Website"
+    assert unify("Shopify (Repeated/Insta Ads)") == "Referral"  # the "repeated" value of the default groups
+    mgr = login(client, "manager@hayah.local")
+    base = {"well_type": "يدوي", "country": "Pakistan", "sale_amount": "240", "customer_phone": "+447350295849"}
+    assert client.post("/api/projects", headers=mgr, json={**base, "well_id": 7401, "order_date": "2026-11-01",
+                                                          "shopify_order": "1500", "sales_source": "Instagram"}).status_code == 201
+    assert client.post("/api/projects", headers=mgr, json={**base, "well_id": 7402, "order_date": "2026-12-01",
+                                                          "shopify_order": "1600", "sales_source": "Shopify (Insta Ads)"}).status_code == 201
+    r = client.post("/api/sacrifices", headers=mgr, json={"sacrifice_no": 7403, "donor_name": "x", "animal_type": "خروف",
+                                                          "customer_phone": "+447350295849", "shopify_order": "1600"})
+    assert r.status_code == 201, r.text
+    assert client.get("/api/plaques/summary/well/7401", headers=mgr).json()["sales_source"] == "Instagram"  # the first order
+    assert client.get("/api/plaques/summary/well/7402", headers=mgr).json()["sales_source"] == "Repeated/Insta Ads"
+    # the sheep of order 1600 is part of the second order, which is itself a repeat; no source -> Website
+    assert client.get("/api/plaques/summary/sacrifice/7403", headers=mgr).json()["sales_source"] == "Repeated/Website"

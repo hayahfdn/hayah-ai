@@ -261,7 +261,14 @@ def order_summary(kind: str, number: int, db: Session = Depends(get_db), _: User
     country code. Selling price only: cost and profit never leave here, so Employees can use it."""
     from app.models import Contractor, Suqya
     from app.services import addons
+    from app.services import repeat_customers
     from app.services.sales_sources import send_source
+
+    def _src(rec, shown):
+        """Hayah (20 Dec 2026): a returning customer shows «Repeated/…»."""
+        if shown and shown.startswith("Repeated/"):
+            return shown
+        return repeat_customers.label(shown) if repeat_customers.is_repeat(db, rec) else shown
 
     def money(v):
         return str(v) if v is not None else None
@@ -280,7 +287,7 @@ def order_summary(kind: str, number: int, db: Session = Depends(get_db), _: User
             raise HTTPException(404, f"No suqya number {number}")
         return {"kind": kind, "number": s.suqya_no, "main": f"{s.quantity} عبوة" if s.quantity else None,  # quantity only (Hayah)
                 "extras": None, "country": "السعودية (مكة المكرمة)", "sale_price": money(s.sale_price),
-                "currency": s.currency or "USD", "sales_source": send_source(s.sales_source), "shopify_order": s.shopify_order,
+                "currency": s.currency or "USD", "sales_source": _src(s, send_source(s.sales_source)), "shopify_order": s.shopify_order,
                 "phone": phone(s.customer_phone_e164) or s.customer_phone}
     rec = _order(db, kind, number)
     con = db.get(Contractor, rec.contractor_id) if rec.contractor_id else None
@@ -291,5 +298,5 @@ def order_summary(kind: str, number: int, db: Session = Depends(get_db), _: User
         main = (rec.animal_type or "").strip() or None  # the animal only, e.g. «خروف» (Hayah)
         price, country = rec.sale_price, (con.country if con else None)
     return {"kind": kind, "number": number, "main": main, "extras": addons.shorten(rec.extras), "country": country,
-            "sale_price": money(price), "currency": rec.currency or "USD", "sales_source": send_source(rec.sales_source, rec.source_group),
+            "sale_price": money(price), "currency": rec.currency or "USD", "sales_source": _src(rec, send_source(rec.sales_source, rec.source_group)),
             "shopify_order": rec.shopify_order, "phone": phone(rec.customer_phone_e164) or rec.customer_phone}

@@ -171,10 +171,13 @@ def add_version(db: Session, rec, *, design: dict, actor: User | None, media_id:
     if kind in prayers.FACTS and sure is not False:
         g, st = prayers.FACTS[kind]
         pl.dua_kind = kind
-        # Hayah (19 Dec 2026): the neutral prayer is one of the seven choices (and the one «فاعل خير» gets), so an
-        # employee who picks it has confirmed it: no gender or living/deceased is needed, like فاعل خير.
+        # Hayah (20 Dec 2026): the neutral choice is a group of living and deceased together (no short line, the
+        # prayer «اللهم تقبل منهم هذه الصدقة واسقهم من أنهار الجنة»); an employee who picks it has confirmed it.
+        # Only the name «فاعل خير» makes the plaque anonymous.
         name = design.get("name") if isinstance(design.get("name"), str) else ""
-        pl.anonymous = kind in ("anon_m", "anon_f") or (kind == "neutral" and sure is True) or bool(prayers.ANON_RE.match(name.strip()))
+        pl.anonymous = kind in ("anon_m", "anon_f") or bool(prayers.ANON_RE.match(name.strip()))
+        if kind == "neutral" and sure is True:
+            g, st = "group", "mixed"
         if g and st:
             pl.honoree_gender, pl.honoree_state = g, st
     pl.missing = compute_missing(db, pl, rec, design.get("name") if isinstance(design.get("name"), str) else None)

@@ -189,8 +189,13 @@ export function iconFor(wellType: string | null | undefined): IconKey {
 }
 
 // ---------------------------------------------------------------- prayers
-/** Hayah's wording (19 Dec 2026) for the neutral prayer under the name. */
-export const NEUTRAL_DUA = "اللهم تقبل هذه الصدقة الجارية واسقِ أصحابها من أنهار الجنة";
+/** Hayah (20 Dec 2026): a group of living and deceased together has no short line under the name, and this prayer. */
+export const NEUTRAL_DUA = "اللهم تقبل منهم هذه الصدقة واسقهم من أنهار الجنة";
+/** The short line the neutral choice had on 19 Dec 2026 (old saves are cleared of it). */
+const OLD_NEUTRAL_SHORT = "اللهم تقبل هذه الصدقة الجارية واسقِ أصحابها من أنهار الجنة";
+/** «فاعل خير»: the short line is the Shopify number (anonLine) and these prayers. */
+const ANON_LONG = "اللهم تقبّل هذه الصدقة الجارية واجعلها في ميزان الحسنات، واجعل كل قطرة ماء منها نوراً وأجراً، واكتب لصاحبها الفردوس الأعلى من الجنة بغير حساب.";
+const ANON_SACRIFICE = "اللهم تقبل هذه الصدقة واجعلها صدقة مباركة، واجعل أجرها في ميزان الحسنات.";
 export const DUAS: Record<DuaKind, { en: string; ar: string; short: string; long: string; sacrifice?: string }> = {
   living_m: {
     en: "Living, male", ar: "حي، ذكر", short: "حفظه الله",
@@ -233,10 +238,10 @@ export const DUAS: Record<DuaKind, { en: string; ar: string; short: string; long
     sacrifice: "اللهم تقبل منها واجعل عملها خالصاً لوجهك الكريم، وبارك لها في رزقها وأهلها.",
   },
   neutral: {
-    // Hayah (19 Dec 2026): the seventh prayer, for anyone (and «فاعل خير»).
-    en: "Neutral", ar: "دعاء محايد", short: NEUTRAL_DUA,
-    long: "اللهم تقبّل هذه الصدقة الجارية واجعلها في ميزان الحسنات، واجعل كل قطرة ماء منها نوراً وأجراً، واكتب لصاحبها الفردوس الأعلى من الجنة بغير حساب.",
-    sacrifice: "اللهم تقبل هذه الصدقة واجعلها صدقة مباركة، واجعل أجرها في ميزان الحسنات.",
+    // Hayah (20 Dec 2026): a group of living and deceased together: nothing under the name, and this prayer.
+    // «فاعل خير» also uses this choice: its short line is the Shopify number and its prayer ANON_LONG (duaText).
+    en: "Group, living and deceased", ar: "مجموعة أحياء وأموات", short: "",
+    long: NEUTRAL_DUA, sacrifice: NEUTRAL_DUA,
   },
   dead_neutral: {
     en: "Deceased, not clear if male or female", ar: "متوفى، الجنس غير واضح", short: "رحمة الله",
@@ -255,6 +260,8 @@ export const DUAS: Record<DuaKind, { en: string; ar: string; short: string; long
 // Hayah (19 Dec 2026): only seven prayers: حفظه/حفظها/حفظهم الله، رحمه/رحمها/رحمهم الله and the neutral one.
 // «تقبل الله منه/منها» (anon_m / anon_f) and dead_neutral are gone from the lists; older saves that used them
 // open with the neutral prayer (normDuaKind).
+/** Hayah (20 Dec 2026): the only short lines under the name (besides nothing, and #Shopify for فاعل خير). */
+export const SHORT_DUAS = ["حفظه الله", "حفظها الله", "حفظهم الله", "رحمه الله", "رحمها الله", "رحمهم الله"];
 export const WELL_DUA_KINDS: DuaKind[] = ["living_m", "living_f", "living_group", "dead_m", "dead_f", "dead_group", "neutral"];
 export const normDuaKind = (k: DuaKind | string | null | undefined): DuaKind =>
   (k === "anon_m" || k === "anon_f" || k === "dead_neutral" || !k || !(k in DUAS) ? "neutral" : k) as DuaKind;
@@ -275,6 +282,7 @@ export function firstName(name: string): string {
 }
 
 export function duaText(kind: DuaKind, template: Template, name: string): { short: string; long: string } {
+  if (kind === "neutral" && isAnonName(name)) return { short: "", long: template === "sacrifice_portrait" ? ANON_SACRIFICE : ANON_LONG };
   const d = DUAS[kind];
   const long = (template === "sacrifice_portrait" && d.sacrifice) ? d.sacrifice : d.long;
   return { short: d.short, long: long.replace("{first}", firstName(name)) };
@@ -399,7 +407,7 @@ export function defaultDesign(p?: { well_id?: number | string; well_type?: strin
     well_id: p?.well_id ? String(p.well_id) : "",
     well_type: wt,
     month: monthLabel(p?.completion_date || p?.delivery_date || p?.order_date),
-    name, dua_kind: kind, dua_sure: sure, short_dua: (isAnonName(name) && anonLine(p?.shopify_order)) || DUAS[kind].short, dua: DUAS[kind].long,
+    name, dua_kind: kind, dua_sure: sure, short_dua: (isAnonName(name) && anonLine(p?.shopify_order)) || DUAS[kind].short, dua: duaText(kind, "hayah_square", name).long,
     flag: flagFor(p?.country || p?.contractor?.country), icon: iconFor(wt), icon_side: "left",
     bismillah: "بسم الله الرحمن الرحيم",
     verse: "﴿وَجَعَلْنَا مِنَ الْمَاءِ كُلَّ شَيْءٍ حَيٍّ﴾",
@@ -478,7 +486,9 @@ export function normDesign<T extends Partial<Design>>(d: T): T {
     const k = normDuaKind(out.dua_kind);
     out.dua_kind = k;
     const sd = (out.short_dua || "").trim();
-    if (k === "neutral" && (/^تق[بّ]+ل الله( منه| منها| منهم)?$/.test(sd) || sd === "رحمة الله")) out.short_dua = DUAS.neutral.short;
+    if (k === "neutral" && (/^تق[بّ]+ل الله( منه| منها| منهم)?$/.test(sd) || sd === "رحمة الله" || sd.replace(/\u0650/g, "") === OLD_NEUTRAL_SHORT.replace(/\u0650/g, "")))
+      out.short_dua = "";  // Hayah (20 Dec 2026): only the six short prayers, nothing, or #Shopify for فاعل خير
+    if (k === "neutral" && !isAnonName(out.name) && (out.dua === ANON_LONG || out.dua === ANON_SACRIFICE)) out.dua = NEUTRAL_DUA;
   }
   return out;
 }

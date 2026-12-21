@@ -62,7 +62,7 @@ def test_send_source_format():
         "Shopify": None, "": None, None: None, "customer referral": "Referral",
         "Hayahfoundation": None, "Shopify (hayahfoundation)": None, "Shopify (Hayah Foundation)": None,
         "https://www.hayahfoundation.com/": None, "Shopify (hayahfoundation.com)": None,
-        "Shopify (Repeated/hayahfoundation)": "Repeated/Website",
+        "Shopify (Repeated/hayahfoundation)": "Repeated",
     }
     for raw, want in cases.items():
         assert send_source(raw) == want, (raw, send_source(raw))
@@ -109,8 +109,8 @@ def test_returning_customer_source(client, seeded, mocks):
     """Hayah (20 Dec 2026): a customer who ordered before shows «Repeated/<source>»."""
     from app.services.sales_sources import send_source, unify
     assert send_source("Shopify (Repeated/Insta Ads · Gulf)") == "Repeated/Insta Ads"
-    assert send_source("Shopify (Repeated/Website)") == "Repeated/Website"
-    assert send_source("Repeated") == "Repeated/Website"
+    assert send_source("Shopify (Repeated/Website)") == "Repeated"
+    assert send_source("Repeated") == "Repeated"
     assert unify("Shopify (Repeated/Insta Ads)") == "Referral"  # the "repeated" value of the default groups
     mgr = login(client, "manager@hayah.local")
     base = {"well_type": "يدوي", "country": "Pakistan", "sale_amount": "240", "customer_phone": "+447350295849"}
@@ -123,8 +123,8 @@ def test_returning_customer_source(client, seeded, mocks):
     assert r.status_code == 201, r.text
     assert client.get("/api/plaques/summary/well/7401", headers=mgr).json()["sales_source"] == "Instagram"  # the first order
     assert client.get("/api/plaques/summary/well/7402", headers=mgr).json()["sales_source"] == "Repeated/Insta Ads"
-    # the sheep of order 1600 is part of the second order, which is itself a repeat; no source -> Website
-    assert client.get("/api/plaques/summary/sacrifice/7403", headers=mgr).json()["sales_source"] == "Repeated/Website"
+    # the sheep of order 1600 is part of the second order, which is itself a repeat; no source -> just Repeated
+    assert client.get("/api/plaques/summary/sacrifice/7403", headers=mgr).json()["sales_source"] == "Repeated"
 
 
 def test_well_details_name_source_and_sheep(client, seeded, mocks):

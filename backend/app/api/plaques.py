@@ -264,8 +264,8 @@ def order_summary(kind: str, number: int, db: Session = Depends(get_db), _: User
     from app.services.sales_sources import send_source
 
     def _src(rec, shown):
-        """Hayah (20 Dec 2026): a returning customer shows «Repeated/…»."""
-        if shown and shown.startswith("Repeated/"):
+        """Hayah (20 Dec 2026): a returning customer shows «Repeated/…», or just «Repeated» with no other source."""
+        if shown and shown.startswith("Repeated"):
             return shown
         return repeat_customers.label(shown) if repeat_customers.is_repeat(db, rec) else shown
 

@@ -76,7 +76,7 @@ def send_source(raw: str | None, group: str | None = None) -> str | None:
     if m:  # a returning customer (Hayah, 20 Dec 2026): «Repeated/<how they came this time>»
         rest = m.group(1).strip()
         shown = None if rest in ("", "website", "site", "direct", "web") else send_source(rest)
-        return "Repeated/" + (shown or "Website")
+        return f"Repeated/{shown}" if shown else "Repeated"  # no other source: just «Repeated» (Hayah, 21 Dec 2026)
     if head in EMPTY or re.fullmatch(OWN_SITE_RE, head):
         return None
     paid = bool(re.search(PAID_RE, head))

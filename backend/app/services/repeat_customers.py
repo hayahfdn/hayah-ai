@@ -46,11 +46,11 @@ def is_repeat(db: Session, rec) -> bool:
 
 
 def label(source: str | None) -> str:
-    """'Insta Ads' -> 'Repeated/Insta Ads'; no source (straight to the site) -> 'Repeated/Website'."""
+    """'Insta Ads' -> 'Repeated/Insta Ads'; no source (straight to the site) -> just 'Repeated' (Hayah, 21 Dec 2026)."""
     s = (source or "").strip()
     if s.lower().startswith("repeated"):
-        return s if "/" in s else PREFIX + "Website"
-    return PREFIX + (s or "Website")
+        return s
+    return PREFIX + s if s else "Repeated"
 
 
 def mark_shopify(db: Session, rec) -> None:

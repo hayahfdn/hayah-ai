@@ -60,12 +60,14 @@ def _inner(v: str) -> str:
 # Hayah (20 Dec 2026): in the WhatsApp details the source is one of these ten, never the word "Shopify".
 SEND_PLATFORMS = [("Instagram", r"insta|instagram|\big\b"), ("Facebook", r"facebook|\bfb\b|\bmeta\b"),
                   ("Google", r"google|gclid"), ("TikTok", r"tik ?tok|ttclid"), ("Snap", r"snap")]
+# Hayah (21 Dec 2026): her own site is not a source either ("hayahfoundation" is what a visit from the site itself reports)
+OWN_SITE_RE = r"(?:https?://)?(?:www\.)?hayah[\s._-]*(?:foundation|fdn)(?:\.[a-z]+)*/?"
 PAID_RE = r"\bads?\b|\bpaid|\bcpc\b|\bppc\b|\bcpm\b|sponsored|gclid|ttclid|sccid"
 
 
 def send_source(raw: str | None, group: str | None = None) -> str | None:
     """The source as Hayah writes it in the WhatsApp details: Instagram, Insta Ads, Google, Google Ads, TikTok,
-    TikTok Ads, Snap, Snap Ads, Facebook, Facebook Ads. "Shopify" is never shown. A source on none of those
+    TikTok Ads, Snap, Snap Ads, Facebook, Facebook Ads. "Shopify" and Hayah's own site are never shown. A source on none of those
     platforms (e.g. Referral) shows its unified name; an empty one shows nothing."""
     v = _clean(raw)
     v = re.sub(r"^shopify\s*\(?|\)$", "", v).strip()  # "shopify (insta ads · gulf)" -> "insta ads · gulf"
@@ -75,7 +77,7 @@ def send_source(raw: str | None, group: str | None = None) -> str | None:
         rest = m.group(1).strip()
         shown = None if rest in ("", "website", "site", "direct", "web") else send_source(rest)
         return "Repeated/" + (shown or "Website")
-    if head in EMPTY:
+    if head in EMPTY or re.fullmatch(OWN_SITE_RE, head):
         return None
     paid = bool(re.search(PAID_RE, head))
     for name, pat in SEND_PLATFORMS:

@@ -96,6 +96,11 @@ def sheep_count(text: str | None) -> int:
     return sum(_name_qty(t)[1] for t in split(text) if is_sheep(t))
 
 
+def without_sheep(text: str | None) -> str | None:
+    """'خزان, خروف ×2' -> 'خزان'."""
+    return join([t for t in split(text) if not is_sheep(t)])
+
+
 def options(db: Session) -> dict:
     return {"well_addons": get_setting(db, "well_addons").get("values") or DEFAULT_WELL_ADDONS,
             "sacrifice_addons": get_setting(db, "sacrifice_addons").get("values") or DEFAULT_SACRIFICE_ADDONS}

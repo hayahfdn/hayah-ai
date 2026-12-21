@@ -260,8 +260,7 @@ def order_summary(kind: str, number: int, db: Session = Depends(get_db), _: User
     add-ons, country, selling price, sales source, Shopify order number and the customer's phone with its
     country code. Selling price only: cost and profit never leave here, so Employees can use it."""
     from app.models import Contractor, Suqya
-    from app.services import addons
-    from app.services import repeat_customers
+    from app.services import addons, repeat_customers, well_types
     from app.services.sales_sources import send_source
 
     def _src(rec, shown):
@@ -291,12 +290,14 @@ def order_summary(kind: str, number: int, db: Session = Depends(get_db), _: User
                 "phone": phone(s.customer_phone_e164) or s.customer_phone}
     rec = _order(db, kind, number)
     con = db.get(Contractor, rec.contractor_id) if rec.contractor_id else None
+    extras = addons.shorten(rec.extras)
     if isinstance(rec, Project):
-        main = (rec.well_type or "").strip() or None  # the short type, e.g. «يدوي» (Hayah's example)
+        main = well_types.short_label(rec.well_type)  # the short type, e.g. «يدوي» (Hayah's example)
+        extras = addons.without_sheep(extras)  # the sheep is its own sacrifice, with its own details (Hayah, 21 Dec 2026)
         price, country = rec.sale_amount, (con.country if con and con.country else rec.country)
     else:
         main = (rec.animal_type or "").strip() or None  # the animal only, e.g. «خروف» (Hayah)
         price, country = rec.sale_price, (con.country if con else None)
-    return {"kind": kind, "number": number, "main": main, "extras": addons.shorten(rec.extras), "country": country,
+    return {"kind": kind, "number": number, "main": main, "extras": extras, "country": country,
             "sale_price": money(price), "currency": rec.currency or "USD", "sales_source": _src(rec, send_source(rec.sales_source, rec.source_group)),
             "shopify_order": rec.shopify_order, "phone": phone(rec.customer_phone_e164) or rec.customer_phone}

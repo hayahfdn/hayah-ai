@@ -60,6 +60,9 @@ def test_send_source_format():
         "Shopify (Google)": "Google", "Shopify (Google Ads)": "Google Ads", "tiktok ads": "TikTok Ads", "Shopify (TikTok)": "TikTok",
         "Shopify (Snapchat)": "Snap", "snap ads": "Snap Ads", "fb": "Facebook", "Facebook Ads": "Facebook Ads",
         "Shopify": None, "": None, None: None, "customer referral": "Referral",
+        "Hayahfoundation": None, "Shopify (hayahfoundation)": None, "Shopify (Hayah Foundation)": None,
+        "https://www.hayahfoundation.com/": None, "Shopify (hayahfoundation.com)": None,
+        "Shopify (Repeated/hayahfoundation)": "Repeated",
     }
     for raw, want in cases.items():
         assert send_source(raw) == want, (raw, send_source(raw))
@@ -106,8 +109,8 @@ def test_returning_customer_source(client, seeded, mocks):
     """Hayah (20 Dec 2026): a customer who ordered before shows «Repeated/<source>»."""
     from app.services.sales_sources import send_source, unify
     assert send_source("Shopify (Repeated/Insta Ads · Gulf)") == "Repeated/Insta Ads"
-    assert send_source("Shopify (Repeated/Website)") == "Repeated/Website"
-    assert send_source("Repeated") == "Repeated/Website"
+    assert send_source("Shopify (Repeated/Website)") == "Repeated"
+    assert send_source("Repeated") == "Repeated"
     assert unify("Shopify (Repeated/Insta Ads)") == "Referral"  # the "repeated" value of the default groups
     mgr = login(client, "manager@hayah.local")
     base = {"well_type": "يدوي", "country": "Pakistan", "sale_amount": "240", "customer_phone": "+447350295849"}
@@ -120,5 +123,19 @@ def test_returning_customer_source(client, seeded, mocks):
     assert r.status_code == 201, r.text
     assert client.get("/api/plaques/summary/well/7401", headers=mgr).json()["sales_source"] == "Instagram"  # the first order
     assert client.get("/api/plaques/summary/well/7402", headers=mgr).json()["sales_source"] == "Repeated/Insta Ads"
-    # the sheep of order 1600 is part of the second order, which is itself a repeat; no source -> Website
-    assert client.get("/api/plaques/summary/sacrifice/7403", headers=mgr).json()["sales_source"] == "Repeated/Website"
+    # the sheep of order 1600 is part of the second order, which is itself a repeat; no source -> just Repeated
+    assert client.get("/api/plaques/summary/sacrifice/7403", headers=mgr).json()["sales_source"] == "Repeated"
+
+
+def test_well_details_name_source_and_sheep(client, seeded, mocks):
+    """Hayah (21 Dec 2026): the $899 well is «كبير», an extra sheep is not listed with the well, and
+    Shopify / Hayah's own site / nothing leave the source empty."""
+    mgr = login(client, "manager@hayah.local")
+    for no, extras, source, want in [(7501, "خزان, خروف", "Shopify", "خزان"), (7502, "خروف ×2", "Shopify (hayahfoundation)", None),
+                                     (7503, "سيراميك", None, "سيراميك")]:
+        r = client.post("/api/projects", headers=mgr, json={"well_id": no, "well_type": "عميق", "country": "Pakistan",
+                                                           "sale_amount": "899", "extras": extras, "sales_source": source})
+        assert r.status_code == 201, r.text
+        s = client.get(f"/api/plaques/summary/well/{no}", headers=mgr).json()
+        assert s["main"] == "كبير" and s["extras"] == want and s["sales_source"] is None, s
+        assert client.get(f"/api/projects/{no}", headers=mgr).json()["well_type"] == "عميق"  # stored type unchanged

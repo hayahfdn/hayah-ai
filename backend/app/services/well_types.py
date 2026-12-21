@@ -58,6 +58,12 @@ def normalize(value: str | None) -> str | None:
     return v
 
 
+def short_label(value: str | None) -> str | None:
+    """The one-word name in the WhatsApp details: the $899 well (stored as عميق) is «كبير» (Hayah, 21 Dec 2026)."""
+    v = (value or "").strip()
+    return "كبير" if v == "عميق" else v or None
+
+
 def is_known(value: str | None) -> bool:
     return value is None or value in ALL
 

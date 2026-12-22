@@ -3,12 +3,12 @@
 // fresh design from the order. The designer, the preview on the project page and the «إرسال التفاصيل» WhatsApp
 // message all use this, so they always show the same plaque.
 import { api, Project } from "../api";
-import { defaultDesign, defaultSacrificeDesign, Design, normDesign } from "./render";
+import { defaultDesign, defaultSacrificeDesign, Design, normDesign, syncCeramic } from "./render";
 import { PlaqueRow } from "./flow";
 
 export const draftKey = (kind: "well" | "sacrifice", no: number | string) => `hayah.plaque.${kind}.${no}`;
 
-type Saved = { design: any; created_at: string };
+type Saved = { design: any; created_at: string; approved?: boolean };
 export type Working = { design: any; at: string; by?: string | null } | null;
 
 /** The last change kept on the server (null when the plaque was not changed after its last save). */
@@ -30,12 +30,17 @@ export function newest(kind: "well" | "sacrifice", no: number | string, flow: Pl
   return server ? { ...server, local: false } : null;
 }
 
+/** A plaque the customer or a manager already approved is what gets printed: its picture is not changed any more. */
+const APPROVED = new Set(["customer_approved", "approved_for_contractor", "sent_to_contractor"]);
+export const followAddons = (d: Design, extras: string | null | undefined, flow: PlaqueRow | null, list: { approved?: boolean }[] = []): Design =>
+  (flow && APPROVED.has(flow.status)) || list.some((s) => s.approved) ? d : syncCeramic(d, extras);
+
 export async function latestWellDesign(p: Project): Promise<Design> {
   const [saved, flow, working] = await Promise.all([
     api<Saved[]>(`/api/projects/${p.well_id}/plaques`).catch(() => [] as Saved[]),
     api<PlaqueRow | null>(`/api/plaques/order/well/${p.well_id}`).catch(() => null), getWorking("well", p.well_id)]);
   const n = newest("well", p.well_id, flow, saved, false, working);
-  return normDesign({ ...defaultDesign(p as any), ...(n?.design || {}) }) as Design;
+  return followAddons(normDesign({ ...defaultDesign(p as any), ...(n?.design || {}) }) as Design, p.extras, flow, saved);
 }
 
 export async function latestSacrificeDesign(no: number | string): Promise<Design> {

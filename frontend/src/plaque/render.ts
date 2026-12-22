@@ -15,7 +15,8 @@ export const GRID = 1080;
 export type DuaKind = "living_m" | "living_f" | "living_group" | "dead_m" | "dead_f" | "dead_group" | "anon_m" | "anon_f"
   | "neutral" | "dead_neutral" | "aqiqa_boy" | "aqiqa_girl";
 export type Align = "center" | "right" | "left";
-export type IconKey = "hand_pump" | "one_tank_taps" | "deep" | "solar";
+export type BaseIcon = "hand_pump" | "one_tank_taps" | "deep" | "solar";
+export type IconKey = BaseIcon | `${BaseIcon}_ceramic`;  // the same well with ceramic tiles
 export type Occasion = "sadaqa" | "aqiqa_boy" | "aqiqa_girl" | "itam_sadaqa" | "itam_aqiqa";
 
 interface Common {
@@ -65,6 +66,7 @@ export interface WellDesign extends Common {
   icon: IconKey | "custom" | "none" | "well" | "pump";  // "well"/"pump" and other removed keys = older saves, see normIcon
   icon_custom?: string;
   icon_side?: "left" | "right";
+  icon_manual?: boolean;  // picked by hand: the add-ons no longer change it (syncCeramic)
   bismillah: string;
   verse: string;
   project_label: string;
@@ -157,7 +159,7 @@ export const flagArabic = (code: string) => FLAGS.find((f) => f.code === code)?.
 
 // ---------------------------------------------------------------- well icons
 // Hayah (13 Dec 2026): only four well pictures, one per well type: manual, medium, deep, solar.
-export const WELL_ICONS: { key: IconKey; ar: string; en: string }[] = [
+export const WELL_ICONS: { key: BaseIcon; ar: string; en: string }[] = [
   { key: "hand_pump", ar: "بئر بمضخة يدوية", en: "Hand-pump well" },
   { key: "one_tank_taps", ar: "بئر كهربائي متوسط", en: "Medium electric well" },
   { key: "deep", ar: "بئر كهربائي كبير", en: "Large electric well" },  // Hayah's picture, 13 Dec 2026
@@ -171,6 +173,25 @@ const LEGACY_ICON: Record<string, IconKey> = {
 export function normIcon<T extends string>(icon: T | null | undefined): IconKey | T {
   const k = (icon || "") as string;
   return (LEGACY_ICON[k] || k) as IconKey | T;
+}
+// Hayah (22 Dec 2026): a well with the ceramic add-on (سيراميك) shows the same picture with tiles in the logo's blue and yellow.
+/** Same words as ADDON_WORDS["سيراميك"] in backend/app/services/addons.py. */
+export const hasCeramic = (extras: string | null | undefined) => /سيراميك|ceramic|tile/i.test(extras || "");
+export const isCeramicIcon = (icon: string | null | undefined) => !!icon && icon.endsWith("_ceramic");
+const isWellIcon = (icon: string) => WELL_ICONS.some((w) => w.key === icon.replace(/_ceramic$/, ""));
+/** The ceramic or the plain picture of the same well; an uploaded picture or no picture stays as it is. */
+export function withCeramic<T extends string>(icon: T, on: boolean): T {
+  const k = normIcon(icon) as string;
+  if (!isWellIcon(k)) return icon;
+  const base = k.replace(/_ceramic$/, "");
+  return (on ? `${base}_ceramic` : base) as T;
+}
+/** The picture follows the well's add-ons, until somebody picks a picture by hand. */
+export function syncCeramic<T extends Partial<Design>>(d: T, extras: string | null | undefined): T {
+  const w = d as Partial<WellDesign>;
+  if (!w.icon || w.icon_manual) return d;
+  const icon = withCeramic(w.icon, hasCeramic(extras));
+  return icon === w.icon ? d : { ...d, icon };
 }
 export const WELL_TYPES = ["بئر بمضخة يدوية", "بئر كهربائي متوسط", "بئر كهربائي كبير", "بئر بالطاقة الشمسية"];
 
@@ -397,7 +418,7 @@ export function plaqueName(text: string | null | undefined): string {
 
 export function defaultDesign(p?: { well_id?: number | string; well_type?: string | null; customer_name?: string | null; dedication?: string | null;
   country?: string | null; contractor?: { country?: string | null } | null; completion_date?: string | null; delivery_date?: string | null; order_date?: string | null;
-  shopify_order?: string | null }): WellDesign {
+  shopify_order?: string | null; extras?: string | null }): WellDesign {
   const raw = (p?.dedication || p?.customer_name || "فاعل خير").trim();
   const { kind, sure } = classifyDua(raw);
   const name = plaqueName(raw) || plaqueName(p?.customer_name) || "فاعل خير";
@@ -408,7 +429,7 @@ export function defaultDesign(p?: { well_id?: number | string; well_type?: strin
     well_type: wt,
     month: monthLabel(p?.completion_date || p?.delivery_date || p?.order_date),
     name, dua_kind: kind, dua_sure: sure, short_dua: (isAnonName(name) && anonLine(p?.shopify_order)) || DUAS[kind].short, dua: duaText(kind, "hayah_square", name).long,
-    flag: flagFor(p?.country || p?.contractor?.country), icon: iconFor(wt), icon_side: "left",
+    flag: flagFor(p?.country || p?.contractor?.country), icon: withCeramic(iconFor(wt), hasCeramic(p?.extras)), icon_side: "left",
     bismillah: "بسم الله الرحمن الرحيم",
     verse: "﴿وَجَعَلْنَا مِنَ الْمَاءِ كُلَّ شَيْءٍ حَيٍّ﴾",
     project_label: "مشروع رقم", sadaqa_label: "صدقة جارية عن:",

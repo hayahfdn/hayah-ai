@@ -8,8 +8,8 @@ import { countryLabel } from "../nav";
 import { PlaqueViewer } from "./PlaqueBadge";
 import {
   ANIMALS, applyOccasion, ARAB_FLAG_END, defaultDesign, defaultSacrificeDesign, Design, drawPlaque, DuaKind, duaText,
-  exportPdf, exportPng, fileToSmallDataUrl, flagArabic, FLAGS, GRIDS, IconKey, loadAssets, normIcon, MAIN_FLAG_COUNT, Occasion,
-  OCCASIONS, SACRIFICE_DUA_KINDS, SacrificeDesign, sizeLabel, SIZES, SizeKey, WELL_DUA_KINDS, WELL_ICONS, WELL_TYPES, WellDesign,
+  exportPdf, exportPng, fileToSmallDataUrl, flagArabic, FLAGS, GRIDS, IconKey, isCeramicIcon, loadAssets, normIcon, MAIN_FLAG_COUNT, Occasion,
+  OCCASIONS, SACRIFICE_DUA_KINDS, SacrificeDesign, sizeLabel, SIZES, SizeKey, WELL_DUA_KINDS, WELL_ICONS, WELL_TYPES, WellDesign, withCeramic,
   DUAS, Align, textStyle, Assets, imageBox, imageLibrary, LibraryImage, allFlags, MAX_EXTRA_FLAGS,
   anonLine, isAnonName, normDesign, normDuaKind, SHORT_DUAS,
 } from "./render";
@@ -18,7 +18,7 @@ import { FONTS } from "./fonts";
 import * as I from "../icons";
 import { MissingList, PlaqueActions, PlaqueRow, PlaqueStatusBadge, PlaqueWhatsApp } from "./flow";
 import { wellTypeLabel } from "../wellTypes";
-import { draftKey as keyFor, getWorking, newest, Working } from "./latest";
+import { draftKey as keyFor, getWorking, followAddons, newest, Working } from "./latest";
 import SendDetails from "../SendDetails";
 
 type Kind = "well" | "sacrifice";
@@ -81,9 +81,10 @@ export default function PlaqueDesigner({ kind = "well" }: { kind?: Kind }) {
     if (!n?.local) localStorage.removeItem(draftKey);
     setRestored(!!n?.local);
     setD((x) => {
-      const base = normDesign({ ...fresh(rec), ...(server?.design || {}), size: x.size }) as Design;
+      const follow = (y: Design) => (kind === "well" ? followAddons(y, rec?.extras, f, list) : y);  // ceramic add-on -> ceramic picture
+      const base = follow(normDesign({ ...fresh(rec), ...(server?.design || {}), size: x.size }) as Design);
       baseline.current = JSON.stringify(base);
-      return n?.local ? normDesign({ ...base, ...n.design }) as Design : base;
+      return n?.local ? follow(normDesign({ ...base, ...n.design }) as Design) : base;
     });
     ready.current = true;
   };
@@ -509,6 +510,10 @@ function WellFields({ d, set, input, flagSelect, duaSelect, upload }: FieldProps
 function WellIcons({ d, set, upload, L }: { d: WellDesign; set: (k: string, v: any) => void; upload: FieldProps["upload"]; L: FieldProps["L"] }) {
   const { t } = useI18n();
   const icon = normIcon(d.icon);
+  const [tiles, setTiles] = useState(isCeramicIcon(icon));
+  useEffect(() => { if (icon !== "none" && icon !== "custom") setTiles(isCeramicIcon(icon)); }, [icon]);
+  const choose = (k: string) => { set("icon_manual", true); set("icon", k); };
+  const toggle = (on: boolean) => { setTiles(on); if (icon !== "none" && icon !== "custom") choose(withCeramic(icon, on)); };
   return (
     <div>
       <div className="ic-head">
@@ -516,15 +521,17 @@ function WellIcons({ d, set, upload, L }: { d: WellDesign; set: (k: string, v: a
         <div className="seg sm" role="group" aria-label={t("pl_icon_side")} title={t("pl_icon_side")}>
           {(["left", "right"] as const).map((k) => <button type="button" key={k} className={(d.icon_side || "left") === k ? "on" : ""} onClick={() => set("icon_side", k)}>{t("pl_" + k)}</button>)}
         </div>
+        <label className="check tiles-tick"><input type="checkbox" checked={tiles} onChange={(e) => toggle(e.target.checked)} /> {t("pl_icon_ceramic")}</label>
         <UploadBtn label={t("pl_icon_upload")} onFile={(f) => upload(f, "icon")} />
       </div>
       <div className="icon-picks compact">
-        {WELL_ICONS.map((w) => (
-          <button type="button" key={w.key} className={icon === w.key ? "on" : ""} onClick={() => set("icon", w.key as IconKey)} title={L(w)}>
-            <img src={`/wells/${w.key}.png`} alt="" /><span>{L(w)}</span>
-          </button>))}
-        {d.icon_custom && <button type="button" className={icon === "custom" ? "on" : ""} onClick={() => set("icon", "custom")}><img src={d.icon_custom} alt="" /><span>{t("pl_uploaded")}</span></button>}
-        <button type="button" className={icon === "none" ? "on" : ""} onClick={() => set("icon", "none")}><span>{t("pl_none")}</span></button>
+        {WELL_ICONS.map((w) => {
+          const k = withCeramic<IconKey>(w.key, tiles);
+          return <button type="button" key={w.key} className={icon === k ? "on" : ""} onClick={() => choose(k)} title={L(w)}>
+            <img src={`/wells/${k}.png`} alt="" /><span>{L(w)}</span>
+          </button>; })}
+        {d.icon_custom && <button type="button" className={icon === "custom" ? "on" : ""} onClick={() => choose("custom")}><img src={d.icon_custom} alt="" /><span>{t("pl_uploaded")}</span></button>}
+        <button type="button" className={icon === "none" ? "on" : ""} onClick={() => choose("none")}><span>{t("pl_none")}</span></button>
       </div>
     </div>
   );

@@ -902,6 +902,8 @@ html[data-zoom="125"] .top-new span, html[data-zoom="150"] .top-new span { displ
 .tool-rows > .field.upload-field { flex: 0 0 auto; min-width: 0; }
 .ic-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .ic-head > label { margin-inline-end: auto; font-weight: 600; }
+.ic-head > .tiles-tick { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.ic-head > .tiles-tick input { margin: 0; }
 .seg.sm button { min-height: 30px; padding: 3px 10px; font-size: 13px; }
 .icon-picks.compact { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
 .icon-picks.compact button { min-height: 0; padding: 4px; font-size: 11.5px; }

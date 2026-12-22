@@ -33,6 +33,8 @@ The screen is in Arabic or English (switch at the top or in the menu). All money
 - **المشاريع / Projects (`/projects`):** search all wells by number, name or phone.
 - **اللوحة / Plaque designer (`/plaque/<number>`, sacrifices `/plaque/sacrifice/<number>`):** design and
   save the plaque. Every save is a new version; nothing is overwritten.
+  A well with the سيراميك add-on gets the well picture with ceramic tiles by itself; the «سيراميك» tick beside
+  the pictures changes it by hand.
 - **طلبات تحتاج تأكيد اللوحة (`/plaques/confirm`):** plaques waiting for an employee or the customer.
 - **الفيديوهات النهائية (`/videos`):** final delivery videos: waiting, uploaded, ready, sent.
 - **واتساب (`/inbox`):** the WhatsApp inbox: chats, assigning, linking a chat to an order, sending the

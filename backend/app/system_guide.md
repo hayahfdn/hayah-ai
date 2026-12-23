@@ -37,6 +37,7 @@ The screen is in Arabic or English (switch at the top or in the menu). All money
   the pictures changes it by hand.
 - **طلبات تحتاج تأكيد اللوحة (`/plaques/confirm`):** plaques waiting for an employee or the customer.
 - **الفيديوهات النهائية (`/videos`):** final delivery videos: waiting, uploaded, ready, sent.
+  «رفع عدة فيديوهات» uploads many files at once; each file name starts with its well number.
 - **واتساب (`/inbox`):** the WhatsApp inbox: chats, assigning, linking a chat to an order, sending the
   plaque or the final video.
 - **الإنشاء / Construction, التسليم / Delivery, الصيانة / Maintenance, الوسائط / Media:** work lists.

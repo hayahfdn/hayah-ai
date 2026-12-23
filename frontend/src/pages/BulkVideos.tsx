@@ -22,6 +22,7 @@ export function BulkVideos({ onDone }: { onDone: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [running, setRunning] = useState(false);
+  const [room, setRoom] = useState<number | null>(null);
   const patch = (i: number, p: Partial<Row>) => setRows((rs) => rs && rs.map((r, k) => (k === i ? { ...r, ...p } : r)));
 
   const check = async (files: File[]) => {
@@ -30,7 +31,8 @@ export function BulkVideos({ onDone }: { onDone: () => void }) {
       if (!r.no) r.state = "no_number";
       else if (list.filter((x) => x.no === r.no).length > 1) r.state = "twice";
     }
-    setRows(list);
+    setRows(list); setRoom(null);
+    try { setRoom((await api<{ room_bytes: number }>("/api/videos/space")).room_bytes); } catch { setRoom(0); }
     for (let i = 0; i < list.length; i++) {
       if (list[i].state !== "checking") continue;
       try {
@@ -55,11 +57,15 @@ export function BulkVideos({ onDone }: { onDone: () => void }) {
         patch(i, { state: "done" });
       } catch (e: any) { patch(i, { state: "failed", note: e.message }); }
     }
+    try { setRoom((await api<{ room_bytes: number }>("/api/videos/space")).room_bytes); } catch { /* shown value stays */ }
     setRunning(false); refreshCounts(); onDone();
   };
 
   const count = (s: State) => (rows || []).filter((r) => r.state === s).length;
   const todo = count("ready") + count("failed");
+  const size = (rows || []).filter((r) => r.state === "ready" || r.state === "failed").reduce((n, r) => n + r.file.size, 0);
+  const full = !running && room !== null && size > 0 && size > room;
+  const gb = (n: number) => `${(n / 1024 ** 3).toFixed(1)} GB`;
   return <>
     <input ref={input} type="file" multiple accept="video/mp4,video/quicktime,.mp4,.mov" hidden
       onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ""; if (f.length) check(f); }} />
@@ -74,8 +80,9 @@ export function BulkVideos({ onDone }: { onDone: () => void }) {
             {r.state === "failed" && r.note ? <span className="muted"> {r.note}</span> : null}</td>
         </tr>)}</tbody>
       </table></div>
+      {room !== null && <p className={full ? "error" : "muted"}>{t("vid_bulk_size")}: <bdi dir="ltr">{gb(size)}</bdi> · {t("vid_bulk_room")}: <bdi dir="ltr">{gb(room)}</bdi>{full ? ` · ${t("vid_bulk_full")}` : ""}</p>}
       <div className="toolbar">
-        <button type="button" className="primary" disabled={running || !todo || count("checking") > 0} onClick={start}>⬆ {t("vid_bulk_start")} ({todo})</button>
+        <button type="button" className="primary" disabled={running || !todo || room === null || full || count("checking") > 0} onClick={start}>⬆ {t("vid_bulk_start")} ({todo})</button>
         <button type="button" disabled={running} onClick={() => setRows(null)}>{t("vid_bulk_close")}</button>
         <span className="muted">{t("vid_bulk_done")}: {count("done")} / {rows.length}</span>
       </div>

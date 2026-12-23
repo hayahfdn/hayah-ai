@@ -124,3 +124,56 @@ def test_full_disk_refuses_the_upload(client, seeded, mocks, monkeypatch):
     monkeypatch.setattr(final_videos, "_room", lambda: 5000)
     assert _up(client, staff, "well", 7290, _mp4(9)).status_code == 507
     assert client.get("/api/videos/order/well/7290", headers=staff).json()["status"] == "not_uploaded"
+
+
+def test_automatic_upload_only_adds_a_missing_video(client, seeded, mocks, monkeypatch):
+    import hashlib
+    import time
+
+    import jwt
+    from cryptography.hazmat.primitives import serialization as ser
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from app.config import get_settings
+    key, other = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+    pub = "".join(key.public_key().public_bytes(ser.Encoding.PEM, ser.PublicFormat.SubjectPublicKeyInfo).decode().splitlines()[1:-1])
+    monkeypatch.setattr(get_settings(), "video_upload_public_key", pub)
+    staff = login(client, "staff@hayah.local")
+    for n in (7301, 7302):
+        _new_well(client, staff, n, customer_name="أم أحمد")
+
+    def auth(well, purpose, data=b"", k=key, life=600, **kw):
+        now = int(time.time())
+        c = {"aud": "hayah-final-video", "iat": now, "exp": now + life, "well": well, "purpose": purpose, "sha256": hashlib.sha256(data).hexdigest(), **kw}
+        return {"Authorization": "Bearer " + jwt.encode(c, k, algorithm="EdDSA")}
+
+    def up(well, data, h):
+        return client.post(f"/api/videos/auto/well/{well}", headers=h, files={"file": (f"{well}_FINAL.mp4", io.BytesIO(data), "video/mp4")})
+
+    d = _mp4(71)
+    # refused: nothing, a normal login, another key, another well, another purpose, too long a life, expired, other bytes
+    assert up(7301, d, {}).status_code == 401
+    assert up(7301, d, staff).status_code == 401
+    assert up(7301, d, auth(7301, "upload", d, k=other)).status_code == 401
+    assert up(7301, d, auth(7302, "upload", d)).status_code == 401
+    assert up(7301, d, auth(7301, "status", d)).status_code == 401
+    assert up(7301, d, auth(7301, "upload", d, life=86400)).status_code == 401
+    assert up(7301, d, auth(7301, "upload", d, life=-5)).status_code == 401
+    assert up(7301, d, auth(7301, "upload", _mp4(72))).status_code == 400
+    assert up(799999, d, auth(799999, "upload", d)).status_code == 404
+    # the signed note opens nothing else
+    assert client.get("/api/videos/order/well/7301", headers=auth(7301, "status")).status_code == 401
+    s = client.get("/api/videos/auto/well/7301", headers=auth(7301, "status")).json()
+    assert s["status"] == "not_uploaded" and "أم أحمد" not in str(s)
+    r = up(7301, d, auth(7301, "upload", d))
+    assert r.status_code == 201, r.text
+    v = client.get("/api/videos/order/well/7301", headers=staff).json()
+    assert v["status"] == "uploaded" and v["uploaded_by"].startswith("Claude") and v["versions"][0]["size_bytes"] == len(d)
+    # never replaces, never mixes
+    e = _mp4(73)
+    assert up(7301, e, auth(7301, "upload", e)).status_code == 409
+    assert up(7302, d, auth(7302, "upload", d)).status_code == 409
+    assert client.get("/api/videos/order/well/7302", headers=staff).json()["status"] == "not_uploaded"
+    # switched off
+    monkeypatch.setattr(get_settings(), "video_upload_public_key", "")
+    assert up(7302, e, auth(7302, "upload", e)).status_code == 404

@@ -3,13 +3,14 @@
 A <video> tag cannot send the login header, so playing or downloading goes through a short-lived
 signed link (2 hours, one file, made only for a logged-in employee or manager).
 """
+import hashlib
 import shutil
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import jwt
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -84,6 +85,55 @@ def upload(kind: str, number: int, file: UploadFile = File(...), db: Session = D
         fv.upload(db, rec, tmp, filename=file.filename, mime_type=file.content_type, actor=user)
     db.commit()
     return fv.data(db, rec)
+
+
+AUTO_BY = "Claude (automatic upload)"
+
+
+def _signed(number: int, purpose: str, authorization: str | None) -> dict:
+    """Automatic uploads: a short-lived Ed25519-signed note for one well and one purpose. The key can do
+    nothing else: no login, no reading of customers, no replacing, no status change."""
+    key = get_settings().video_upload_public_key.strip()
+    if not key:
+        raise HTTPException(404, "Automatic uploads are switched off")
+    try:
+        claims = jwt.decode((authorization or "").removeprefix("Bearer "),
+                            f"-----BEGIN PUBLIC KEY-----\n{key}\n-----END PUBLIC KEY-----\n", algorithms=["EdDSA"],
+                            audience="hayah-final-video", options={"require": ["exp", "iat", "aud"]})
+    except (jwt.PyJWTError, ValueError):
+        raise HTTPException(401, "Not authorised")
+    if claims["exp"] - claims["iat"] > 1800 or claims.get("purpose") != purpose or claims.get("well") != number:
+        raise HTTPException(401, "Not authorised")
+    return claims
+
+
+@router.get("/auto/well/{number}")
+def auto_status(number: int, authorization: str | None = Header(None), db: Session = Depends(get_db)):
+    """What automatic uploading needs to know, and no customer details."""
+    _signed(number, "status", authorization)
+    rec = _order(db, "well", number)
+    v = fv.get(db, rec)
+    a = fv.asset_for(db, v.current_media_id) if v and v.current_media_id else None
+    return {"number": number, "status": v.status.value if v else FinalVideoStatus.not_uploaded.value,
+            "size_bytes": a.size_bytes if a else None, "uploaded_by": v.uploaded_by if v else None, "room_bytes": _room()}
+
+
+@router.post("/auto/well/{number}", status_code=201)
+def auto_upload(number: int, file: UploadFile = File(...), authorization: str | None = Header(None), db: Session = Depends(get_db)):
+    claims = _signed(number, "upload", authorization)
+    rec = _order(db, "well", number)
+    if (file.size or 0) * 2 > _room():
+        raise HTTPException(507, "Not enough space left on the server for this video")
+    if hashlib.file_digest(file.file, "sha256").hexdigest() != claims.get("sha256"):
+        raise HTTPException(400, "The file arrived damaged or is not the signed one")
+    file.file.seek(0)
+    db.refresh(rec, with_for_update=True)  # two uploads for one well wait for each other
+    v = fv.get(db, rec)
+    if (v and v.current_media_id) or (rec.final_video_link or "").strip():
+        raise HTTPException(409, "This well already has a final video")
+    v = fv.upload(db, rec, file.file, filename=file.filename, mime_type=file.content_type, actor=None, by=AUTO_BY)
+    db.commit()
+    return {"number": number, "status": v.status.value}
 
 
 class StatusIn(BaseModel):

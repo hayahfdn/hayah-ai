@@ -13,7 +13,7 @@ from app.deps import FIELD_WRITERS, MANAGERS, require_roles
 from app.integrations.whatsapp import parse_webhook, verify_signature
 from app.models import InboundMessage, User, utcnow
 from app.schemas import ManualMessageIn
-from app.services import wa_inbox
+from app.services import media_studio, wa_inbox
 from app.services.intake import process_message, store_inbound
 
 router = APIRouter(tags=["intake"])
@@ -45,6 +45,7 @@ async def receive(request: Request, db: Session = Depends(get_db)):
     except ValueError:
         raise HTTPException(400, "Invalid JSON")
     stored = 0
+    payload = media_studio.take_whatsapp(db, payload)  # the media studio's own number, if it has one
     taken = wa_inbox.handle_webhook(db, payload)  # customer chats on the business number (inbox)
     for m in parse_webhook(payload):
         if m["external_id"] in taken:

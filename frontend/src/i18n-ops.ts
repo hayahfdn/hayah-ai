@@ -35,7 +35,7 @@ export const opsEn: Record<string, string> = {
   pla_no_file: "No file yet", pl_approve_sac: "Approve (customer agreed)", pla_draft_auto: "Automatic draft",
   pla_share_text: "Plaque for order",
   // final videos and dashboard
-  nav_videos: "Final videos", nav_sec_flow: "Order workflow",
+  nav_videos: "Final videos", nav_studio: "Project editing", studio_opening: "Opening project editing…", studio_down: "Project editing is not answering right now. The rest of the system works normally.", studio_retry: "Try again", nav_sec_flow: "Order workflow",
   vid_title: "Final delivery video", vid_st_not_uploaded: "Not uploaded", vid_st_uploaded: "Uploaded",
   vid_st_ready_for_delivery: "Ready for delivery", vid_st_sent_to_customer: "Sent to the customer",
   vid_upload: "Upload final video (MP4 or MOV)", vid_replace: "Upload a newer version", vid_uploading: "Uploading…",
@@ -105,7 +105,7 @@ export const opsAr: Record<string, string> = {
   pla_sent_ok: "تم التسجيل: أُرسلت اللوحة للمقاول", pla_sent_on: "أُرسلت في", pla_by: "بواسطة", pla_version: "النسخة",
   pla_no_file: "لا يوجد ملف بعد", pl_approve_sac: "اعتماد (وافق العميل)", pla_draft_auto: "مسودة تلقائية",
   pla_share_text: "لوحة الطلب",
-  nav_videos: "الفيديوهات النهائية", nav_sec_flow: "دورة الطلب",
+  nav_videos: "الفيديوهات النهائية", nav_studio: "مونتاج المشاريع", studio_opening: "يتم فتح مونتاج المشاريع…", studio_down: "مونتاج المشاريع لا يستجيب الآن. باقي النظام يعمل كالمعتاد.", studio_retry: "إعادة المحاولة", nav_sec_flow: "دورة الطلب",
   vid_title: "الفيديو النهائي للمشروع", vid_st_not_uploaded: "لم يتم رفع الفيديو", vid_st_uploaded: "تم رفع الفيديو",
   vid_st_ready_for_delivery: "جاهز للتسليم", vid_st_sent_to_customer: "تم إرساله للعميل",
   vid_upload: "رفع الفيديو النهائي (MP4 أو MOV)", vid_replace: "رفع نسخة أحدث", vid_uploading: "جارٍ الرفع…",

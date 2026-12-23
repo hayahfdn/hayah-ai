@@ -30,11 +30,13 @@ def nav(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     Finance pages (contractor ledgers, partners, banks) are for managers only; sacrifice months
     are listed for employees too (their sacrifice pages never show cost or profit)."""
     from app.models import FinanceAccount, Role
+    from app.services import media_studio
     from app.services.finance import months
     manager = user.role in MANAGERS
     m = months(db)
     out: dict = {"current": m["current"], "wells": m["wells"], "sacrifices": m["sacrifices"] if user.role in PROJECT_CREATORS else [],
-                 "contractors": [], "partners": [], "banks": []}
+                 "contractors": [], "partners": [], "banks": [],
+                 "media_studio": media_studio.enabled() and user.role in PROJECT_CREATORS}
     if user.role != Role.contractor:
         cons = db.scalars(select(Contractor).where(Contractor.is_active.is_(True)).order_by(Contractor.code))
         out["contractors"] = [{"id": c.id, "code": c.code, "name": c.name, "country": c.country or "", "color": c.color, "kind": c.kind}

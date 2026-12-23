@@ -41,16 +41,19 @@ def _order_filter(rec):
     return MediaAsset.project_id == rec.id if isinstance(rec, Project) else MediaAsset.sacrifice_id == rec.id
 
 
-def _log(db: Session, fv: FinalVideo, rec, event: str, actor: User | None, summary: str, payload: dict | None = None) -> None:
+def _log(db: Session, fv: FinalVideo, rec, event: str, actor: User | None, summary: str, payload: dict | None = None,
+         label: str | None = None) -> None:
     if isinstance(rec, Project):
         from app.services.projects import add_event
-        add_event(db, rec, event, source="dashboard", actor=actor, summary=summary[:500], payload={"final_video_id": fv.id, **(payload or {})})
-    audit(db, f"final_video.{event.removeprefix('final_video_')}", "final_video", fv.id, actor=actor,
+        add_event(db, rec, event, source="dashboard" if actor else "media_studio", actor=actor, actor_label=label, summary=summary[:500], payload={"final_video_id": fv.id, **(payload or {})})
+    audit(db, f"final_video.{event.removeprefix('final_video_')}", "final_video", fv.id, actor=actor, actor_label=label,
           after={"order": ("well " if isinstance(rec, Project) else "sacrifice ") + str(number(rec)),
                  "status": fv.status.value, "summary": summary, **(payload or {})})
 
 
-def upload(db: Session, rec, fh: BinaryIO, *, filename: str | None, mime_type: str | None, actor: User) -> FinalVideo:
+def upload(db: Session, rec, fh: BinaryIO, *, filename: str | None, mime_type: str | None, actor: User | None,
+           source: str = "dashboard", label: str | None = None) -> FinalVideo:
+    """`actor` is None when the media studio uploads; `label` then says who approved it."""
     from app.services.media import store_media
     mime = (mime_type or "").split(";")[0].lower()
     if filename and filename.lower().endswith(".mov"):
@@ -63,7 +66,7 @@ def upload(db: Session, rec, fh: BinaryIO, *, filename: str | None, mime_type: s
     is_well = isinstance(rec, Project)
     asset, created = store_media(db, fh, original_filename=filename, mime_type=mime,
                                  project=rec if is_well else None, sacrifice=None if is_well else rec,
-                                 category=MediaCategory.final_video, source="dashboard", actor=actor)
+                                 category=MediaCategory.final_video, source=source, sender=label, actor=actor)
     if not created:
         same_order = (asset.project_id == rec.id) if is_well else (asset.sacrifice_id == rec.id)
         if not same_order or asset.category != MediaCategory.final_video:
@@ -78,7 +81,7 @@ def upload(db: Session, rec, fh: BinaryIO, *, filename: str | None, mime_type: s
     replaced = fv.current_media_id
     fv.current_media_id = asset.id
     fv.status = V.uploaded
-    fv.uploaded_at, fv.uploaded_by = utcnow(), actor.full_name
+    fv.uploaded_at, fv.uploaded_by = utcnow(), (actor.full_name if actor else label)
     fv.ready_at = fv.ready_by = None
     fv.updated_at = utcnow()
     if is_well and rec.video_status != VideoStatus.completed:
@@ -86,11 +89,11 @@ def upload(db: Session, rec, fh: BinaryIO, *, filename: str | None, mime_type: s
     db.flush()
     _log(db, fv, rec, "final_video_uploaded", actor,
          ("Final video replaced: " if replaced else "Final video uploaded: ") + asset.filename,
-         {"media_id": asset.id, "replaced_media_id": replaced, "size_bytes": asset.size_bytes})
+         {"media_id": asset.id, "replaced_media_id": replaced, "size_bytes": asset.size_bytes}, label)
     return fv
 
 
-def set_status(db: Session, rec, to: V, actor: User, note: str | None = None) -> FinalVideo:
+def set_status(db: Session, rec, to: V, actor: User | None, note: str | None = None, label: str | None = None) -> FinalVideo:
     fv = get(db, rec, lock=True)
     if not fv or not fv.current_media_id:
         raise HTTPException(409, "Upload the final video first")
@@ -100,13 +103,13 @@ def set_status(db: Session, rec, to: V, actor: User, note: str | None = None) ->
     fv.status = to
     now = utcnow()
     if to == V.ready_for_delivery and before == V.uploaded:
-        fv.ready_at, fv.ready_by = now, actor.full_name
+        fv.ready_at, fv.ready_by = now, (actor.full_name if actor else label)
     if to == V.sent_to_customer:
-        fv.sent_at, fv.sent_by, fv.sent_note = now, actor.full_name, (note or None)
+        fv.sent_at, fv.sent_by, fv.sent_note = now, (actor.full_name if actor else label), (note or None)
     fv.updated_at = now
     db.flush()
     _log(db, fv, rec, "final_video_status", actor, f"{LABELS_AR[before]} → {LABELS_AR[to]}" + (f" · {note}" if note else ""),
-         {"from": before.value, "to": to.value})
+         {"from": before.value, "to": to.value}, label)
     if to == V.ready_for_delivery and isinstance(rec, Project):
         from app.services import certificate
         certificate.auto_prepare(db, rec, actor)

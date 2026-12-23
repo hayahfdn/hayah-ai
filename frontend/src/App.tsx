@@ -20,6 +20,7 @@ const ContractPage = lazy(() => import("./contract/Contract"));
 const PlaqueLists = lazy(() => import("./pages/PlaqueLists"));
 const Tasks = lazy(() => import("./pages/Tasks"));
 const Inbox = lazy(() => import("./pages/Inbox"));
+const MediaStudio = lazy(() => import("./pages/MediaStudio"));
 const FinalVideos = lazy(() => import("./pages/FinalVideos"));
 const FinalVideoPage = lazy(() => import("./pages/FinalVideos").then((m) => ({ default: m.FinalVideoPage })));
 import ProjectDetail from "./pages/ProjectDetail";
@@ -198,6 +199,7 @@ export default function App() {
             <Route path="/certificate/:wellId" element={<Suspense fallback={null}><CertificatePage /></Suspense>} />
             <Route path="/plaques/confirm" element={<Suspense fallback={null}><PlaqueLists mode="confirm" key="c" /></Suspense>} />
             <Route path="/plaques/approved" element={<Suspense fallback={null}><PlaqueLists mode="approved" key="a" /></Suspense>} />
+            <Route path="/media-studio" element={<Suspense fallback={null}><MediaStudio /></Suspense>} />
             <Route path="/videos" element={<Suspense fallback={null}><FinalVideos /></Suspense>} />
             <Route path="/videos/:kind/:no" element={<Suspense fallback={null}><FinalVideoPage /></Suspense>} />
             <Route path="/tasks" element={<Suspense fallback={null}><Tasks /></Suspense>} />

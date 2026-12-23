@@ -59,6 +59,7 @@ export interface NavContractor { id: number; code: string; name: string; country
 export interface NavData {
   current: string; wells: string[]; sacrifices: string[]; contractors: NavContractor[];
   partners: { code: string; name: string }[]; banks: { code: string; name: string }[];
+  media_studio?: boolean; // the media studio is switched on and this person may open it
 }
 
 /** An authenticated file (e.g. an approved plaque) as an object URL for <img src>. */

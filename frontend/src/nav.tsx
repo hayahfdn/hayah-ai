@@ -135,6 +135,7 @@ export function SideNav({ counts }: { counts: Record<string, number> }) {
         {link("/inbox", "nav_inbox", I.MessageCircle, counts.wa_unread, true)}
         {link("/plaques/confirm", "nav_pl_confirm", I.ClipboardCheck, counts.pl_confirm, true)}
         {manager && link("/plaques/approved", "nav_pl_approved", I.BadgeCheck, counts.pl_ready, true)}
+        {nav?.media_studio && link("/media-studio", "nav_studio", I.Film)}
         {link("/videos", "nav_videos", I.Clapperboard, counts.vid_ready, true)}
       </>}
       <div className="nav-sec">{t("nav_sec_work")}</div>

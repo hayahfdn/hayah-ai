@@ -63,6 +63,13 @@ class Settings(BaseSettings):
     # Media
     max_upload_mb: int = 500
 
+    # Media studio (footage intake, inspection and editing; its own container, see docs/MEDIA-STUDIO.md).
+    # Off while either value is empty: no menu entry, and its endpoints answer 404.
+    media_url: str = ""  # e.g. http://media:8080
+    media_token: str = ""  # shared secret of the two services, 32+ characters
+    media_public_url: str = ""  # https address of this site, used in links
+    media_whatsapp_phone_id: str = ""  # Cloud API number whose messages go to the media studio
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

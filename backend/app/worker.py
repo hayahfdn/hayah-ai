@@ -5,6 +5,7 @@ import time
 from datetime import datetime, timezone
 
 import app.services.intake  # noqa: F401  (registers handlers)
+import app.services.media_studio  # noqa: F401  (media studio: passes on its WhatsApp messages)
 import app.services.sheets_sync  # noqa: F401
 import app.services.shopify  # noqa: F401
 import app.services.sales_sources  # noqa: F401  (keeps the unified source current)

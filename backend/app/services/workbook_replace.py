@@ -143,6 +143,10 @@ def attached_work(db: Session, wells: list[Project], sacs: list[Sacrifice]) -> t
             w_found[by_well[a.entity_id]].add("plaque")
         elif a.action == "plaque.saved" and a.entity_type == "sacrifice" and a.entity_id in by_no:
             s_found[by_no[a.entity_id]].add("plaque")
+    # footage or editing in the media studio (wells have it on their timeline already)
+    for eid in db.scalars(select(AuditLog.entity_id).where(AuditLog.action == "media_studio.progress",
+                                                          AuditLog.entity_id.in_(list(by_sid) or ["-1"])).distinct()):
+        s_found[by_sid[eid]].add("media studio")
     # sacrifice edits made by a person (replace runs write theirs with this label; Shopify's are "system")
     for eid in db.scalars(select(AuditLog.entity_id).where(AuditLog.action == "sacrifice.update",
                                                           AuditLog.actor_label.not_in([REPLACE_LABEL, "system"]))):

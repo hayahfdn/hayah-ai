@@ -62,6 +62,9 @@ class Settings(BaseSettings):
 
     # Media
     max_upload_mb: int = 500
+    # Public half (safe to publish) of the key that signs automatic final-video uploads, see api/final_videos.py.
+    # Set HAYAH_VIDEO_UPLOAD_PUBLIC_KEY= (empty) on the server to switch automatic uploads off.
+    video_upload_public_key: str = "MCowBQYDK2VwAyEA5tUGBOwOJYX8lz40XWPFDBylFNMa8WkrkvUPITiexG8="
 
     @property
     def cors_origin_list(self) -> list[str]:

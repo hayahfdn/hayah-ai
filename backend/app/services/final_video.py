@@ -50,7 +50,9 @@ def _log(db: Session, fv: FinalVideo, rec, event: str, actor: User | None, summa
                  "status": fv.status.value, "summary": summary, **(payload or {})})
 
 
-def upload(db: Session, rec, fh: BinaryIO, *, filename: str | None, mime_type: str | None, actor: User) -> FinalVideo:
+def upload(db: Session, rec, fh: BinaryIO, *, filename: str | None, mime_type: str | None, actor: User | None,
+           by: str | None = None) -> FinalVideo:
+    """`by` names the uploader when there is no user (automatic uploads)."""
     from app.services.media import store_media
     mime = (mime_type or "").split(";")[0].lower()
     if filename and filename.lower().endswith(".mov"):
@@ -78,7 +80,7 @@ def upload(db: Session, rec, fh: BinaryIO, *, filename: str | None, mime_type: s
     replaced = fv.current_media_id
     fv.current_media_id = asset.id
     fv.status = V.uploaded
-    fv.uploaded_at, fv.uploaded_by = utcnow(), actor.full_name
+    fv.uploaded_at, fv.uploaded_by = utcnow(), actor.full_name if actor else by
     fv.ready_at = fv.ready_by = None
     fv.updated_at = utcnow()
     if is_well and rec.video_status != VideoStatus.completed:
@@ -86,7 +88,8 @@ def upload(db: Session, rec, fh: BinaryIO, *, filename: str | None, mime_type: s
     db.flush()
     _log(db, fv, rec, "final_video_uploaded", actor,
          ("Final video replaced: " if replaced else "Final video uploaded: ") + asset.filename,
-         {"media_id": asset.id, "replaced_media_id": replaced, "size_bytes": asset.size_bytes})
+         {"media_id": asset.id, "replaced_media_id": replaced, "size_bytes": asset.size_bytes,
+          **({} if actor else {"uploaded_by": by})})
     return fv
 
 

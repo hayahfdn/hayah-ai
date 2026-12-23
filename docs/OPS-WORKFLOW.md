@@ -118,6 +118,13 @@ well whose number starts its name (`1504_FINAL.mp4`). A well that already has a 
 are files with no number, an unknown number, or two files for one well. Files go up one at a time and
 arrive as «تم رفع الفيديو».
 
+**Automatic uploads.** Finished well videos can arrive without anybody uploading them:
+`POST /api/videos/auto/well/{number}`. Each request carries a note signed with a private key kept outside
+this repository, valid for at most 30 minutes, for one well and one exact file; the server only holds the public half
+(`HAYAH_VIDEO_UPLOAD_PUBLIC_KEY`). The key can only add a video to a well that has none: it cannot
+replace, delete, send, change a status, log in or read customer details. Videos arrive as «تم رفع الفيديو», uploaded by
+«Claude (automatic upload)». To switch it off, set `HAYAH_VIDEO_UPLOAD_PUBLIC_KEY=` (empty) in `.env` and restart.
+
 **Storage note.** Videos are stored on the server disk (the `appdata` volume), like the other
 media. The nightly backup copies the database, not the files.
 

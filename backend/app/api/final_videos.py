@@ -6,6 +6,7 @@ signed link (2 hours, one file, made only for a logged-in employee or manager).
 import shutil
 import tempfile
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import jwt
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -50,6 +51,22 @@ def counts(db: Session = Depends(get_db), _: User = EDITORS):
     return fv.counts(db)
 
 
+KEEP_FREE = 2 * 1024 ** 3  # the videos share the server disk with the database: never fill it
+
+
+def _room() -> int:
+    """Bytes that may still be uploaded while leaving KEEP_FREE on the disk."""
+    folder = Path(get_settings().mock_data_dir)
+    while not folder.exists():
+        folder = folder.parent
+    return max(0, shutil.disk_usage(folder.resolve()).free - KEEP_FREE)
+
+
+@router.get("/space")
+def space(_: User = EDITORS):
+    return {"room_bytes": _room()}
+
+
 @router.get("/order/{kind}/{number}")
 def for_order(kind: str, number: int, db: Session = Depends(get_db), _: User = EDITORS):
     return fv.data(db, _order(db, kind, number))
@@ -58,6 +75,8 @@ def for_order(kind: str, number: int, db: Session = Depends(get_db), _: User = E
 @router.post("/order/{kind}/{number}", status_code=201)
 def upload(kind: str, number: int, file: UploadFile = File(...), db: Session = Depends(get_db), user: User = EDITORS):
     rec = _order(db, kind, number)
+    if (file.size or 0) * 2 > _room():  # twice: the upload is spooled once and then stored
+        raise HTTPException(507, "Not enough space left on the server for this video")
     # spool to disk (videos can be hundreds of MB; the server has little memory)
     with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024) as tmp:
         shutil.copyfileobj(file.file, tmp, 1024 * 1024)

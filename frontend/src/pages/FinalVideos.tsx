@@ -8,6 +8,7 @@ import { useI18n } from "../i18n";
 import { Empty, ErrorBox, Field, Modal, toast } from "../ui";
 import { WaChatButton } from "../plaque/flow";
 import { CertificateSendInline } from "../certificate/Certificate";
+import { BulkVideos } from "./BulkVideos";
 
 type VState = "not_uploaded" | "uploaded" | "ready_for_delivery" | "sent_to_customer";
 interface Version { media_id: number; filename: string; original_filename: string | null; mime_type: string; size_bytes: number; created_at: string; uploaded_by: string | null; current: boolean; }
@@ -32,7 +33,7 @@ async function link(mediaId: number) {
   return api<{ url: string; download_url: string }>(`/api/videos/file/${mediaId}/link`);
 }
 
-function upload(kind: string, no: number, f: File, onProgress: (p: number) => void): Promise<VideoData> {
+export function uploadFinalVideo(kind: string, no: number, f: File, onProgress: (p: number) => void): Promise<VideoData> {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
     x.open("POST", `/api/videos/order/${kind}/${no}`);
@@ -72,7 +73,7 @@ export function useFinalVideo(kind: "well" | "sacrifice", no: number) {
   const pick = async (f: File | undefined) => {
     if (!f) return;
     setError(null); setProgress(0);
-    try { setD(await upload(kind, no, f, setProgress)); toast(t("vid_st_uploaded")); refreshCounts(); }
+    try { setD(await uploadFinalVideo(kind, no, f, setProgress)); toast(t("vid_st_uploaded")); refreshCounts(); }
     catch (e: any) { setError(e.message); }
     finally { setProgress(null); if (input.current) input.current.value = ""; }
   };
@@ -173,10 +174,11 @@ export default function FinalVideos() {
   const [kind, setKind] = useState<"well" | "sacrifice">("well");
   const [no, setNo] = useState("");
   const v = ops.videos || {};
+  const [seq, setSeq] = useState(0);
   useEffect(() => {
     setRows(null);
     api<any[]>("/api/videos", { query: { status: tab } }).then(setRows).catch((e) => setError(e.message));
-  }, [tab, v.ready_for_delivery, v.uploaded, v.waiting_upload, v.sent_to_customer]);
+  }, [seq, tab, v.ready_for_delivery, v.uploaded, v.waiting_upload, v.sent_to_customer]);
   const tabs: [Tab, string, number | undefined][] = [["waiting", "vid_tab_waiting", v.waiting_upload], ["uploaded", "vid_tab_uploaded", v.uploaded],
     ["ready_for_delivery", "vid_tab_ready", v.ready_for_delivery], ["sent_to_customer", "vid_tab_sent", undefined]];
   return <>
@@ -188,6 +190,7 @@ export default function FinalVideos() {
         <input type="number" placeholder={t("vid_open_order")} value={no} onChange={(e) => setNo(e.target.value)} style={{ width: 130 }} />
         <button>{t("vid_open")}</button>
       </form>
+      <BulkVideos onDone={() => { setTab("uploaded"); setSeq((n) => n + 1); }} />
     </div>
     <div className="tabs">{tabs.map(([k, label, n]) => (
       <button type="button" key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{t(label)}{n ? ` (${n})` : ""}</button>))}</div>

@@ -113,3 +113,14 @@ def test_waiting_for_video_follows_the_plaque(client, seeded, mocks):
     assert any(x["number"] == 7205 for x in client.get("/api/videos?status=waiting", headers=staff).json())
     _up(client, staff, "well", 7205, _mp4(55))
     assert client.get("/api/ops/counts", headers=staff).json()["videos"]["waiting_upload"] == w0
+
+
+def test_full_disk_refuses_the_upload(client, seeded, mocks, monkeypatch):
+    from app.api import final_videos
+    staff = login(client, "staff@hayah.local")
+    _new_well(client, staff, 7290)
+    assert client.get("/api/videos/space").status_code == 401
+    assert client.get("/api/videos/space", headers=staff).json()["room_bytes"] >= 0
+    monkeypatch.setattr(final_videos, "_room", lambda: 5000)
+    assert _up(client, staff, "well", 7290, _mp4(9)).status_code == 507
+    assert client.get("/api/videos/order/well/7290", headers=staff).json()["status"] == "not_uploaded"

@@ -113,6 +113,11 @@ contractor, plaques sent to contractors, waiting for the final video, videos rea
 Red needs action, orange is in progress, green is done (a red card with nothing waiting turns green).
 The two WhatsApp cards (unread messages, chats waiting for a reply) come with phase 4.
 
+**Upload many videos** (button on the same page): choose all the files at once. Each file goes to the
+well whose number starts its name (`1504_FINAL.mp4`). A well that already has a video is skipped, and so
+are files with no number, an unknown number, or two files for one well. Files go up one at a time and
+arrive as «تم رفع الفيديو».
+
 **Storage note.** Videos are stored on the server disk (the `appdata` volume), like the other
 media. The nightly backup copies the database, not the files.
 

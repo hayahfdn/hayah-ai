@@ -167,7 +167,7 @@ function ListAndNew({ standalone }: { standalone?: boolean }) {
               <td>{o.quantity}</td>{hasCustomer && <td><span className="phone-wa">{o.customer_name || o.customer_phone || "—"}
                 {o.customer_phone && <WaPhoneIcon e164={o.customer_phone_e164} status={o.customer_phone_status} />}</span></td>}
               <td>{o.sale_price != null ? money(o.sale_price) : "—"}</td>
-              <td>{o.shopify_order ? <span className="mono">{o.shopify_order}</span> : "—"}{o.sales_source ? <div className="muted" style={{ fontSize: 12 }}>{o.sales_source}</div> : null}</td>
+              <td>{o.shopify_order ? <span className="mono" dir="ltr" style={{ whiteSpace: "nowrap", flex: "none" }}>{o.shopify_order}</span> : "—"}{o.sales_source ? <div className="muted" style={{ fontSize: 12 }}>{o.sales_source}</div> : null}</td>
               {hasPlaque && <td>{o.sent_at ? <span className="badge ok">✓ {t("sq_sent")}</span> : o.plaque_saved_at ? <span className="badge">{t("sq_saved_badge")}</span> : <span className="muted">—</span>}</td>}
             </tr>))}</tbody>
         </table></div>}

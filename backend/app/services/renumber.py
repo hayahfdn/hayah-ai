@@ -41,10 +41,14 @@ def next_sacrifice_no(db: Session, start: int | None = None) -> int:
     return max(hi + 1, int(start or 0))
 
 
+def order_numbers(v) -> list[str]:
+    """Every order number in a cell: '#1640, #1641' -> ['1640', '1641']."""
+    return [n for d in re.findall(r"\d+", str(v or "")) if (n := d.lstrip("0"))]
+
+
 def order_key(v) -> str | None:
-    """'#1231', '1231 ', 1231 -> '1231'. None when there is no number."""
-    d = re.sub(r"\D", "", str(v or ""))
-    return d.lstrip("0") or None if d else None
+    """'#1231', '1231 ', 1231 -> '1231' (the first one when a cell holds several). None when there is no number."""
+    return next(iter(order_numbers(v)), None)
 
 
 def order_label(key: str | None) -> str | None:

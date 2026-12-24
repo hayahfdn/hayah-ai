@@ -23,7 +23,7 @@
 - Reports: `/api/reports/summary` → `by_sales_source`; Shopify summary groups by the unified source.
 
 ## Newest first
-Wells, sacrifices and contractor pages sort by order date (newest first), then the higher number; rows
+Sacrifices sort by order date (newest first), then the higher number; rows
 without a date go last. Column sorting and filters still work as before.
 
 ## Employee lists

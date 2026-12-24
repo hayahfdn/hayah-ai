@@ -85,24 +85,23 @@ def test_replace_moves_shopify_orders_to_the_workbook_numbers(system, db, tmp_pa
     assert wells[1004].shopify_order == "#1339" and wells[1004].customer_name == "Well of #1339"   # swapped with 1003
     assert wells[1003].shopify_order == "#1400" and wells[1003].customer_name == "Well of #1400"
     assert wells[1004].sale_amount == Decimal("499") and wells[1004].delivery_date == date(2026, 12, 10)
-    assert set(wells) == {1003, 1004}                      # #1445 is older than the sheet's last order and not in it: deleted (sheet only, 18 Dec 2026)
-    assert rep["wells_deleted"] == [1005]                  # (first moved right after the sheet's highest number)
+    assert set(wells) == {1003, 1004, 1007}                # #1445 is not in the sheet: kept under its number (24 Dec 2026)
     moves = {(m["from"], m["to"]) for m in rep["numbers"]["wells"]["moves"]}
-    assert moves == {(1003, 1004), (1004, 1003), (1007, 1005)}
+    assert moves == {(1003, 1004), (1004, 1003)}
 
     sac = db.scalar(select(Sacrifice).where(Sacrifice.sacrifice_no == 2999))
     assert sac.donor_name == "Sheep of #1339" and sac.customer_phone == "971501234567" and sac.intention == "صدقة"
     assert renumber.next_sacrifice_no(db) == 3000
 
+    # سقيا follow Shopify (24 Dec 2026): #1454 keeps its numbers and names, the sheet only adds the cost and dates
     q = {s.suqya_no: s for s in db.scalars(select(Suqya))}
-    assert set(q) == {126, 127, 128}
-    assert [q[127].id, q[128].id] == system["suqya_ids"]     # the two Shopify سقيا of #1454 keep their records
-    assert q[127].design["suqya_no"] == "127"
-    assert (q[127].donor_name, q[127].dua, q[127].quantity) == ("متبرع ثاني", "حفظه الله", 500)
-    assert q[127].delivery_date == date(2026, 12, 9) and q[127].cost == Decimal("69")
-    assert q[126].shopify_order == "#1451"
-    assert qsvc.next_no(db) == 129
-    assert rep["suqya"]["added"] == [126] and sorted(rep["suqya"]["updated"]) == [127, 128]
+    assert set(q) == {5, 6, 126}
+    assert [q[5].id, q[6].id] == system["suqya_ids"] and q[5].design["suqya_no"] == "5"
+    assert (q[5].donor_name, q[5].quantity, q[5].sale_price) == ("متبرع", 100, None)
+    assert q[5].delivery_date == date(2026, 12, 9) and q[5].cost == q[6].cost == Decimal("69")
+    assert q[126].shopify_order == "#1451"                 # an order the system does not have is added
+    assert qsvc.next_no(db) == 127
+    assert rep["suqya"] == {"added": [126], "updated": [5, 6], "skipped": []}
 
 
 def test_second_replace_changes_nothing(system, db, tmp_path):
@@ -115,7 +114,7 @@ def test_second_replace_changes_nothing(system, db, tmp_path):
         wr.finish(db, rep, actor=system["admin"], backup={"files": []})
         db.commit()
     assert all(not v["moves"] for v in rep["numbers"].values())
-    assert rep["suqya"] == {"added": [], "updated": [], "deleted": [], "kept": []}
+    assert rep["suqya"] == {"added": [], "updated": [], "skipped": []}
 
 
 LEDGER_HDR = ["الرقم", "التاريخ ", "رقم البئر ", "نوع البئر", "التكلفة ", "المدفوعات $ ", "الرصيد"]
@@ -177,78 +176,82 @@ def test_upload_creates_ledger_contractors_and_suqya_supplier_balance(system, db
 
 
 
-def test_sheet_only_deletes_shopify_orders_not_in_the_sheet(system, db, tmp_path):
-    """Hayah, 18 Dec 2026: only the sheet's orders stay. A Shopify order not in the sheet is deleted from the
-    system (with its automatic plaque draft); the Shopify order itself stays on the Shopify orders page.
-    One with a real plaque is kept and listed."""
-    from app.models import Plaque, PlaqueStatus, Project, ShopifyOrder, ShopifyOrderItem
-    from app.services import projects as psvc, workbook_replace as wr
-    from app.services.workbook_xlsx import read_workbook
-    p = psvc.get_by_well_id(db, 1007)
-    assert db.scalar(select(Plaque).where(Plaque.project_id == p.id)) is not None   # the automatic draft
-    o = ShopifyOrder(shopify_id=1450, name="#1450", raw={})
-    db.add(o)
-    db.flush()
-    db.add(ShopifyOrderItem(order_id=o.id, line_item_id=1, unit=1, kind="well", project_id=p.id))
-    worked = psvc.create_project(db, {"well_id": 1008, "customer_name": "Plaque approved", "shopify_order": "#1452"},
-                                 actor=None, source="shopify")
-    db.scalar(select(Plaque).where(Plaque.project_id == worked.id)).status = PlaqueStatus.customer_approved
-    db.commit()
-
-    _book(tmp_path / "b.xlsx")
-    rep = wr.replace_all(db, read_workbook(tmp_path / "b.xlsx"), actor=system["admin"], file="b.xlsx")
-    wr.finish(db, rep, actor=system["admin"], backup={"files": []})
-    db.commit()
-    left = {x.well_id: x for x in db.scalars(select(Project).where(Project.is_sample.is_(False)))}
-    assert left[1006].shopify_order == "#1452"            # kept for its plaque (moved after the sheet's top)
-    assert set(left) == {1003, 1004, 1006} and rep["wells_deleted"] == [1005]
-    assert rep["wells_kept"] == [{"number": 1006, "why": ["plaque"]}]
-    assert db.get(ShopifyOrder, o.id) is not None
-    assert db.scalar(select(ShopifyOrderItem.project_id).where(ShopifyOrderItem.order_id == o.id)) is None
-
-
-def test_shopify_orders_after_the_sheets_last_order_are_kept(system, db, tmp_path):
-    """Hayah, 18 Dec 2026: "only take from the sheet orders till #1639, complete the rest from shopify from #1640".
-    The test sheet's last Shopify order is #1454: a newer Shopify well, sacrifice and سقيا stay; an older one
-    that is not in the sheet still goes."""
+def test_upload_never_deletes_and_suqya_follow_shopify(system, db, tmp_path):
+    """Hayah, 24 Dec 2026: never delete projects or change their order; سقيا as on Shopify, not as in the sheet.
+    The live sheet had "#1640, #1641" in one cell: read as order 16401641, it made every newer order deletable."""
     from app.models import Project, Sacrifice, Suqya
-    from app.services import finance as fin, projects as psvc, workbook_replace as wr
+    from app.services import finance as fin, projects as psvc, suqya as qsvc, workbook_replace as wr
     from app.services.workbook_xlsx import read_workbook
-    psvc.create_project(db, {"well_id": 1008, "customer_name": "New from Shopify", "shopify_order": "#1460"},
-                        actor=None, source="shopify")
-    psvc.create_project(db, {"well_id": 1009, "customer_name": "Old, not in the sheet", "shopify_order": "#1440"},
-                        actor=None, source="shopify")
-    db.add(Sacrifice(sacrifice_no=3100, donor_name="New sheep", shopify_order="#1461"))
-    db.add(Suqya(suqya_no=140, donor_name="New water", shopify_order="#1462"))
-    db.add(Suqya(suqya_no=141, donor_name="Old water", shopify_order="#1300"))
+    psvc.create_project(db, {"well_id": 1008, "customer_name": "New from Shopify", "shopify_order": "#1700"}, actor=None, source="shopify")
+    fin.create_sacrifice(db, {"sacrifice_no": 3100, "donor_name": "New sheep", "shopify_order": "#1701"}, actor=None, source="shopify")
+    for no, order in ((138, "#1640"), (139, "#1640"), (140, "#1641"), (141, "#1674"), (142, "#1709")):
+        qsvc.create(db, {"donor_name": f"Shopify {no}", "shopify_order": order}, no=no, actor_label="Shopify")
     db.commit()
 
     _book(tmp_path / "b.xlsx")
+    wb = openpyxl.load_workbook(tmp_path / "b.xlsx")
+    day = date(2026, 12, 18)
+    for no, name, order in ((138, "Two orders", "#1640, #1641"), (139, "Sheet name", "#1674"), (140, "Cash", None), (143, "Cash", None)):
+        wb["Su Dec "].append([no, day, name, None, None, 500, 69, 99, 30, None, None, None, order, None])
+    wb.save(tmp_path / "b.xlsx")
     rep = wr.replace_all(db, read_workbook(tmp_path / "b.xlsx"), actor=system["admin"], file="b.xlsx")
     db.commit()
-    assert rep["sheet_last_order"] == 1454
-    wells = {x.shopify_order: x for x in db.scalars(select(Project).where(Project.is_sample.is_(False)))}
-    assert "#1460" in wells and "#1440" not in wells
-    assert [k["why"] for k in rep["wells_from_shopify"]] == [["Shopify order #1460, after the sheet's last order #1454"]]
-    assert db.scalar(select(Sacrifice).where(Sacrifice.shopify_order == "#1461")) is not None
-    assert len(rep["sacrifices_from_shopify"]) == 1
-    left = {q.shopify_order for q in db.scalars(select(Suqya))}
-    assert "#1462" in left and "#1300" not in left
-    assert len(rep["suqya"]["from_shopify"]) == 1
+
+    assert rep["sheet_last_order"] == 1674
+    assert {1007, 1008} <= set(db.scalars(select(Project.well_id)))
+    assert {1007} == {k["number"] for k in rep["wells_kept"]} and {1008} == {k["number"] for k in rep["wells_from_shopify"]}
+    assert db.scalar(select(Sacrifice).where(Sacrifice.sacrifice_no == 3100)).shopify_order == "#1701"
+    q = {s.suqya_no: s for s in db.scalars(select(Suqya))}
+    assert {n: q[n].donor_name for n in range(138, 143)} == {n: f"Shopify {n}" for n in range(138, 143)}
+    assert q[141].cost == Decimal("69") and q[140].cost is None and q[143].donor_name == "Cash"
+    assert {(k["number"], k["why"][0]) for k in rep["suqya"]["skipped"]} == {
+        (138, "several orders in one cell"), (140, "number already used by another order")}
+
+
+def test_order_numbers():
+    from app.services.renumber import order_key, order_numbers
+    assert order_numbers("#1640, #1641") == ["1640", "1641"] and order_key("#1640, #1641") == "1640"
+    assert [order_key(v) for v in ("#1231", "1231 ", 1231, "", None, "cash")] == ["1231"] * 3 + [None] * 3
+
+
+def test_upload_asks_before_changing_existing_numbers(system, client, db, tmp_path, monkeypatch):
+    from app.models import Project
+    from app.services import backup as bk
+    from tests.conftest import login
+    monkeypatch.setattr(bk, "backup_dir", lambda: tmp_path)
+    admin = login(client, "admin@hayah.local")
+    _book(tmp_path / "b.xlsx")
+
+    def send(**data):
+        return client.post("/api/admin/import-workbook/replace", headers=admin, data=data,
+                           files={"file": ("b.xlsx", (tmp_path / "b.xlsx").read_bytes(), "application/octet-stream")})
+
+    def number():
+        db.expire_all()
+        return db.scalar(select(Project.well_id).where(Project.shopify_order == "#1339"))
+    assert len(send().json()["numbers"]["wells"]["moves"]) == 2
+    r = send(apply="true", confirm="REPLACE")
+    assert r.status_code == 409 and "1003→1004" in r.json()["detail"] and number() == 1003
+    assert client.get("/api/admin/import-workbook/last", headers=admin).json() is None
+    assert send(apply="true", confirm="REPLACE", allow_moves="true").status_code == 200 and number() == 1004
+    last = client.get("/api/admin/import-workbook/last", headers=admin).json()
+    assert {(m["kind"], m["from"], m["to"]) for m in last["moves"]} == {
+        ("wells", 1003, 1004), ("wells", 1004, 1003), ("sacrifices", 3001, 2999)}
 
 
 def test_move_onto_a_number_with_an_old_sheet_row_state(system, db, tmp_path):
     """Live 18 Dec 2026: a well moved onto a number whose Google Sheets row state was left from an older well
     (UniqueViolation on uq_sheet_row_state_tab_key). The stale state is dropped, the moved one is kept."""
-    from app.models import SheetRowState
+    from app.models import Project, SheetRowState
     from app.services import workbook_replace as wr
     from app.services.workbook_xlsx import read_workbook
-    db.add_all([SheetRowState(tab="Master Projects", row_key="1005", pushed_values={}, pushed_hash="old"),
-                SheetRowState(tab="Master Projects", row_key="1007", pushed_values={}, pushed_hash="mine")])
+    db.add_all([SheetRowState(tab="Master Projects", row_key="1004", pushed_values={}, pushed_hash="old"),
+                SheetRowState(tab="Master Projects", row_key="1003", pushed_values={}, pushed_hash="mine")])
+    db.scalar(select(Project).where(Project.well_id == 1004)).well_id = 1010  # #1400: the sheet's 1004 is free
     db.commit()
     _book(tmp_path / "b.xlsx")
     rep = wr.replace_all(db, read_workbook(tmp_path / "b.xlsx"), actor=system["admin"], file="b.xlsx")
     db.flush()
-    assert {(m["from"], m["to"]) for m in rep["numbers"]["wells"]["moves"]} >= {(1007, 1005)}
+    assert {(m["from"], m["to"]) for m in rep["numbers"]["wells"]["moves"]} == {(1003, 1004), (1010, 1003)}
     keys = {s.row_key: s.pushed_hash for s in db.scalars(select(SheetRowState))}
-    assert keys.get("1005") == "mine" and "1007" not in keys
+    assert keys.get("1004") == "mine" and "1010" not in keys

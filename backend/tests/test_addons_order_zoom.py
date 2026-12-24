@@ -80,23 +80,21 @@ def test_sacrifice_with_feeding_addon(client, seeded):
     assert r.status_code == 200
 
 
-def test_projects_newest_created_first_and_stable_and_resort(client, seeded):
+def test_projects_are_listed_by_number(client, seeded):
     mgr = login(client, "manager@hayah.local")
     staff = login(client, "staff@hayah.local")
-    for wid, day in [(8301, "2026-11-19"), (8302, "2026-01-01"), (8303, "2026-11-01")]:
+    for wid, day in [(8303, "2026-11-01"), (8301, "2026-11-19"), (8302, "2026-01-01")]:
         assert client.post("/api/projects", headers=staff, json={"well_id": wid, "order_date": day}).status_code == 201
+    # Hayah, 24 Dec 2026: by number, whatever the order they were added in or their dates
 
     def order():
         return [p["well_id"] for p in client.get("/api/projects", headers=mgr, params={"page_size": 500}).json()["items"] if 8300 < p["well_id"] < 8400]
-    assert order() == [8303, 8302, 8301]  # the last one added is on top
+    assert order() == [8303, 8302, 8301]
     # editing, changing status or the order date never moves a project
     client.patch("/api/projects/8301", headers=staff, json={"construction_status": "in_progress", "order_date": "2026-12-01"})
     assert order() == [8303, 8302, 8301]
     assert client.post("/api/projects", headers=staff, json={"well_id": 8304}).status_code == 201
     assert order()[0] == 8304
-    r = client.post("/api/projects/resort", headers=staff)
-    assert r.status_code == 200 and order() == [8304, 8303, 8302, 8301]
-    assert client.post("/api/projects/resort", headers=login(client, "p1@hayah.local")).status_code == 403
 
 
 def test_plaque_flag_counts_as_country_and_missing_is_refreshed(client, seeded, mocks):

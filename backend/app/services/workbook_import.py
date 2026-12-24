@@ -202,86 +202,112 @@ SUQYA_FIELDS = ("order_date", "donor_name", "quantity", "sale_price", "cost", "r
                 "sales_source", "shopify_order", "customer_phone")
 
 
-def sync_suqya(db: Session, rows: list[dict], *, actor: User, update_existing: bool, delete_missing: bool = False,
-               sheet_only: bool = False, keep_after: int | None = None) -> dict:
-    """Create the سقيا the system does not have yet. With update_existing, a سقيا with the same number takes the
-    workbook's values (an empty cell never wipes a value; notes typed in the system are kept). With delete_missing,
-    a سقيا that an earlier import created, that is no longer in the workbook and has no plaque or Shopify link,
-    is deleted (anything with work on it is kept and listed). With sheet_only (18 Dec 2026), any سقيا not in the
-    workbook is deleted, also ones from Shopify or typed in, unless it has a plaque or was sent to the customer.
-    keep_after: a سقيا whose Shopify order number is above it is newer than the sheet and is kept."""
-    from app.models import ShopifyOrderItem, Suqya
+# Shopify does not know these: the workbook fills them in on a سقيا that came from Shopify.
+SUQYA_SHEET_ONLY = ("cost", "received_date", "delivery_date")
+
+
+def sync_suqya(db: Session, rows: list[dict], *, actor: User, update_existing: bool) -> dict:
+    """سقيا follow Shopify, not the workbook (Hayah, 24 Dec 2026). Nothing is deleted or renumbered.
+      * A row of a Shopify order the system already has never changes its number, name, quantity or price; with
+        update_existing it only fills in what Shopify does not know (cost and dates), pairing the order's rows
+        with its سقيا in number order. When the counts differ, or one cell names several orders, the row is
+        skipped and listed.
+      * A row the system does not have at all is added under its own number, when that number is free.
+      * A row without a Shopify number (cash, bank transfer) takes the workbook's values with update_existing
+        (an empty cell never wipes a value; notes typed in the system are kept)."""
+    from app.models import Suqya
+    from app.services import suqya as qsvc, workbook_align as align
+    from app.services.renumber import order_numbers
+
+    rep = {"added": [], "updated": [], "skipped": []}
+    recs = list(db.scalars(select(Suqya).order_by(Suqya.suqya_no)))
+    keys = align.order_keys(db, "suqya", recs)
+    have = {s.suqya_no: s for s in recs}
+    by_order: dict[str, list] = {}
+    for s in recs:
+        if keys[s.id]:
+            by_order.setdefault(keys[s.id], []).append(s)
+
+    def skip(r, why):
+        rep["skipped"].append({"number": r["suqya_no"], "order": r.get("shopify_order"), "why": [why]})
+
+    def add(r):
+        if r["suqya_no"] in have:
+            return skip(r, "number already used by another order")
+        vals = {k: r.get(k) for k in SUQYA_FIELDS if r.get(k) is not None}
+        s = qsvc.create(db, {**vals, "notes": "\n".join(_suqya_lines(r))}, no=r["suqya_no"], actor=actor)
+        have[s.suqya_no] = s
+        rep["added"].append(s.suqya_no)
+
+    sheet_orders: dict[str, list[dict]] = {}
+    for r in rows:
+        nums = order_numbers(r.get("shopify_order"))
+        if len(nums) > 1:
+            skip(r, "several orders in one cell")
+        elif nums:
+            sheet_orders.setdefault(nums[0], []).append(r)
+        elif (s := have.get(r["suqya_no"])) is None:
+            add(r)
+        elif keys.get(s.id):
+            skip(r, "number already used by another order")
+        elif update_existing and _update_suqya(db, s, r, actor):
+            rep["updated"].append(s.suqya_no)
+    for key, rs in sheet_orders.items():
+        mine = by_order.get(key)
+        if not mine:
+            for r in rs:
+                add(r)
+        elif not update_existing:
+            continue
+        elif len(mine) != len(rs):
+            for r in rs:
+                skip(r, "different count in Shopify")
+        else:
+            for s, r in zip(mine, sorted(rs, key=lambda r: r["suqya_no"])):
+                if _update_suqya(db, s, r, actor, only=SUQYA_SHEET_ONLY):
+                    rep["updated"].append(s.suqya_no)
+    return rep
+
+
+def _suqya_lines(r: dict) -> list[str]:
+    return list(r.get("notes") or []) + [f"{SUQYA_MARK}{r['sheet']} sheet, row {r['row']})."]
+
+
+def _update_suqya(db: Session, s, r: dict, actor: User, *, only: tuple | None = None) -> bool:
+    """Write a workbook row's values on a سقيا (only: just these columns, notes untouched). True when it changed."""
     from app.services import phones, prayers, suqya as qsvc
     from app.services.audit import audit
 
-    rep = {"added": [], "updated": [], "deleted": [], "kept": []}
-    have = {s.suqya_no: s for s in db.scalars(select(Suqya))}
-    for r in rows:
-        lines = list(r.get("notes") or []) + [f"{SUQYA_MARK}{r['sheet']} sheet, row {r['row']})."]
-        vals = {k: r.get(k) for k in SUQYA_FIELDS if r.get(k) is not None}
-        s = have.get(r["suqya_no"])
-        if s is None:
-            s = qsvc.create(db, {**vals, "notes": "\n".join(lines)}, no=r["suqya_no"], actor=actor)
-            rep["added"].append(s.suqya_no)
-            continue
-        if not update_existing:
-            continue
-        before = qsvc.view(s)
-        old_lines = set((s.notes or "").splitlines())
+    vals = {k: r.get(k) for k in only or SUQYA_FIELDS if r.get(k) is not None}
+    before = {**qsvc.view(s), **{k: str(getattr(s, k) or "") for k in SUQYA_SHEET_ONLY}}
+    changed = False
+    for k, v in vals.items():
+        if k == "donor_name":
+            name, phrase = prayers.split_dua(v)
+            if (name or None) != s.donor_name or (phrase and phrase != s.dua):
+                s.donor_name = name or None
+                if phrase:
+                    s.dua = phrase
+                changed = True
+        elif getattr(s, k) != v:
+            setattr(s, k, v)
+            changed = True
+    if not only:
+        lines, old_lines = _suqya_lines(r), set((s.notes or "").splitlines())
         hand = [ln for ln in (s.notes or "").splitlines()
                 if ln.strip() and not ln.startswith(SUQYA_MARK) and ln not in lines and not _was_workbook_line(ln, old_lines)]
-        changed = False
-        for k, v in vals.items():
-            if k == "donor_name":
-                name, phrase = prayers.split_dua(v)
-                if (name or None) != s.donor_name or (phrase and phrase != s.dua):
-                    s.donor_name = name or None
-                    if phrase:
-                        s.dua = phrase
-                    changed = True
-                continue
-            if getattr(s, k) != v:
-                setattr(s, k, v)
-                changed = True
         notes = "\n".join(lines + hand)
         if notes != (s.notes or ""):
             s.notes = notes
             changed = True
         if "customer_phone" in vals:
             phones.apply(s)
-        if changed:
-            s.updated_at = utcnow()
-            db.flush()
-            audit(db, "suqya.update", "suqya", s.suqya_no, actor=actor, actor_label="workbook replace",
-                  before=before, after=qsvc.view(s))
-            rep["updated"].append(s.suqya_no)
-    if delete_missing:
-        nos = {r["suqya_no"] for r in rows}
-        linked = set(db.scalars(select(ShopifyOrderItem.suqya_id).where(ShopifyOrderItem.suqya_id.is_not(None))))
-        for no, s in sorted(have.items()):
-            if no in nos or (not sheet_only and SUQYA_MARK not in (s.notes or "")):
-                continue
-            why = [w for w, on in (("plaque", s.design or s.plaque_saved_at), ("sent to the customer", s.sent_at),
-                                   ("Shopify order", s.id in linked and not sheet_only)) if on]
-            if keep_after:
-                from app.services import workbook_align as align
-                k = align.order_keys(db, "suqya", [s]).get(s.id)
-                if k and int(k) > keep_after:
-                    rep.setdefault("from_shopify", []).append(
-                        {"number": no, "why": [f"Shopify order #{k}, after the sheet's last order #{keep_after}"]})
-                    continue
-            if why:
-                rep["kept"].append({"number": no, "why": why})
-                continue
-            audit(db, "suqya.delete", "suqya", no, actor=actor, actor_label="workbook replace", before=qsvc.view(s))
-            if s.id in linked:  # the Shopify order stays; only its link to this سقيا goes
-                for it in db.scalars(select(ShopifyOrderItem).where(ShopifyOrderItem.suqya_id == s.id)):
-                    it.suqya_id = None
-                db.flush()
-            db.delete(s)
-            rep["deleted"].append(no)
+    if changed:
+        s.updated_at = utcnow()
         db.flush()
-    return rep
+        audit(db, "suqya.update", "suqya", s.suqya_no, actor=actor, actor_label="workbook replace", before=before,
+              after={**qsvc.view(s), **{k: str(getattr(s, k) or "") for k in SUQYA_SHEET_ONLY}})
+    return changed
 
 
 def _was_workbook_line(line: str, old: set[str]) -> bool:

@@ -30,7 +30,7 @@ export default function WellsGrid({ month, contractorId, height, title }: { mont
   const { can, user, refreshCounts } = useAuth();
   const nav = useNavigate();
   const money = useMoney();
-  const projects = useApi<{ items: Project[] }>("/api/projects", { page_size: 5000, sort: "-listed_at", month, contractor_id: contractorId });
+  const projects = useApi<{ items: Project[] }>("/api/projects", { page_size: 5000, sort: "-well_id", month, contractor_id: contractorId });
   const contractors = useApi<Contractor[]>("/api/contractors");
   const lists = useApi<Record<string, string[]>>("/api/settings/lists");
   useDataReload(projects.reload);
@@ -46,14 +46,8 @@ export default function WellsGrid({ month, contractorId, height, title }: { mont
       if (await undoChange(last.id, t)) projects.reload();
     } catch (e: any) { toast(e.message); }
   };
-  // «إعادة ترتيب المشاريع»: newest first by creation date; any column sort or filter the person set is cleared.
-  const resort = async () => {
-    try {
-      await api("/api/projects/resort", { method: "POST" });
-      gridRef.current?.applyColumnState({ defaultState: { sort: null } });
-      projects.reload(); toast(t("resort_done"));
-    } catch (e: any) { toast(e.message); }
-  };
+  // «ترتيب حسب الرقم»: back to the list's own order (highest number first). Changes nothing in the data.
+  const resort = () => { gridRef.current?.applyColumnState({ defaultState: { sort: null } }); toast(t("resort_done")); };
   const manager = can(...MANAGERS);
   const isContractor = user.role === "contractor";
   const staff = user.role === "staff";

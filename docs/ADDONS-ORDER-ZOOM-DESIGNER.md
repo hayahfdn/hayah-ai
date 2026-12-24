@@ -6,8 +6,8 @@
 - Sacrifices: «الإضافات» (Settings list `sacrifice_addons`, default إطعام).
 
 ## Project order
-- `projects.listed_at` fixes the list order: newest created first; editing or status changes never move a row.
-- «⇅ إعادة ترتيب المشاريع» (`POST /api/projects/resort`) recomputes the order from creation time (system projects) or order date (workbook imports). Audited.
+- The list is sorted by well number, highest first (Hayah, 24 Dec 2026). Uploading a workbook, editing or status changes never move a row.
+- «⇅ ترتيب حسب الرقم» clears a column sort the person set. It changes no data.
 
 ## WhatsApp (wa.me only, no Cloud API)
 - Chat icon beside the final-video upload and in the lists: wa.me on phones, WhatsApp Web on computers.

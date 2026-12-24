@@ -179,7 +179,7 @@ def update_project(db: Session, project: Project, changes: dict, *, actor: User 
 def list_projects(db: Session, *, q: str | None = None, country: str | None = None,
                   construction_status: str | None = None, delivery_status: str | None = None,
                   contractor_id: int | None = None, page: int = 1, page_size: int = 50,
-                  sort: str = "-listed_at", contractor_scope: int | None = None, month: str | None = None,
+                  sort: str = "-well_id", contractor_scope: int | None = None, month: str | None = None,
                   hide_waiting_contractor: bool = False):
     stmt = select(Project).where(Project.merged_into_id.is_(None))
     if hide_waiting_contractor:
@@ -214,8 +214,7 @@ def list_projects(db: Session, *, q: str | None = None, country: str | None = No
         stmt = stmt.where(Project.contractor_id == contractor_scope)
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
     col = getattr(Project, sort.lstrip("-"), Project.well_id)
-    # newest first by default: the place each project got when it was added (projects.listed_at), then the
-    # higher Well ID; editing a project never moves it (services/project_order.py)
+    # by number, highest first, by default (Hayah, 24 Dec 2026): uploading a workbook or editing never moves a project
     stmt = stmt.order_by((col.desc() if sort.startswith("-") else col.asc()).nulls_last(),
                          Project.well_id.desc() if sort.startswith("-") else Project.well_id.asc())
     items = list(db.scalars(stmt.offset((page - 1) * page_size).limit(page_size)).unique())

@@ -6,15 +6,15 @@ sheet and future projects will be numbered accordingly".
 Orders that arrived live from Shopify got the next free number in the system, while the team gave
 them a number in the workbook; the two can differ (Shopify order #1339 is well 1438 in the sheet but
 may be another number in the system). Before a workbook replace loads the new values, this step moves
-every well, sacrifice and سقيا to the number the workbook gives it:
+every well and sacrifice to the number the workbook gives it. سقيا numbers never move: they follow Shopify
+(Hayah, 24 Dec 2026). The upload applies moves only when they were approved (app/api/imports.py):
 
   * Matched by the Shopify order number (the workbook's "Shopify" column). An order with several items
-    of the same kind (two سقيا on #1454) pairs them in number order. A record already on one of its
+    of the same kind (two sheep on #1454) pairs them in number order. A record already on one of its
     order's workbook numbers stays where it is.
   * A record sitting on a workbook number that belongs to another order moves out of the way.
-  * Records the workbook does not have (orders newer than the sheet) are numbered right after the
-    sheet's highest number, in the order they came in, so new orders continue from the sheet.
-  * Records below the sheet's highest number that the sheet does not have keep their number.
+    It goes after the highest number in use.
+  * Every other record the workbook does not have keeps its number.
   * Nothing is deleted here. Plaques, certificates, videos, chats and Shopify links follow the record
     (they hang on its internal id); saved plaque images that still show the old number are listed.
 
@@ -22,12 +22,11 @@ Moves go through temporary numbers in one transaction, so swaps are fine.
 """
 from __future__ import annotations
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import AuditLog, Counter, Project, Sacrifice, ShopifyOrder, ShopifyOrderItem, Suqya, User, utcnow
+from app.models import Counter, Project, Sacrifice, ShopifyOrder, ShopifyOrderItem, Suqya, User
 from app.services import renumber as rn
-from app.services.audit import audit
 
 KINDS = {
     "wells": (Project, "well_id", ShopifyOrderItem.project_id),
@@ -64,8 +63,7 @@ def sheet_last_order(data: dict) -> int | None:
     Hayah, 18 Dec 2026: "only take from the sheet orders till #1639, complete the rest from shopify from
     #1640". Orders up to this number follow the sheet; Shopify orders after it are not in the sheet yet and
     stay as they came from Shopify."""
-    nums = [int(k) for kind in ("wells", "sacrifices", "suqya") for r in data.get(kind) or []
-            if (k := rn.order_key(r.get("shopify_order")))]
+    nums = [int(k) for kind in KINDS for r in data.get(kind) or [] for k in rn.order_numbers(r.get("shopify_order"))]
     return max(nums) if nums else None
 
 
@@ -73,6 +71,10 @@ def plan(db: Session, data: dict) -> dict:
     """{kind: {"moves": [(record, old, new, why)], "extra": [...], "next": n}} without changing anything."""
     out = {}
     for kind, (model, num, _) in KINDS.items():
+        if kind == "suqya":
+            top = max((s.suqya_no for s in _records(db, kind)), default=0)
+            out[kind] = {"moves": [], "extra": [], "top": top, "next": top + 1}
+            continue
         rows = data.get(kind) or []
         excel = {r[num]: rn.order_key(r.get("shopify_order")) for r in rows if r.get(num)}
         recs = _records(db, kind)
@@ -110,15 +112,11 @@ def plan(db: Session, data: dict) -> dict:
                 taken.add(n)
             if k in by_key and len(rs) > len(free):
                 extra += [{"number": getattr(r, num), "order": f"#{k}"} for r in rs[len(free):]]
-        # 3. everything else: keep its number unless a workbook row owns it, or it is above the sheet
+        # 3. everything else keeps its number, unless a workbook row owns that number
         top = max(excel) if excel else 0
         rest = [r for r in recs if r.id not in target]
-        movers = [r for r in rest if getattr(r, num) in excel or getattr(r, num) > top]
-        keep = {getattr(r, num) for r in rest if r not in movers}
-        nxt = max([top, *keep, 0]) + 1
-        # newer orders keep their order (and their number when they already follow the sheet); records pushed
-        # off a workbook number come after them
-        for r in sorted(movers, key=lambda r: (getattr(r, num) <= top, getattr(r, num))):
+        nxt = max([top, *at]) + 1
+        for r in sorted((r for r in rest if getattr(r, num) in excel), key=lambda r: getattr(r, num)):
             target[r.id] = nxt
             nxt += 1
         moves = []
@@ -128,7 +126,7 @@ def plan(db: Session, data: dict) -> dict:
                 k = keys[r.id]
                 why = (f"Shopify order #{k} is {n} in the workbook" if n in excel and excel[n] == k and k
                        else "same as the workbook" if n in excel
-                       else "not in the workbook yet: numbered after the sheet")
+                       else "the workbook gives this number to another order: moved after the last number")
                 moves.append((r, getattr(r, num), n, why))
         out[kind] = {"moves": sorted(moves, key=lambda m: m[1]), "extra": extra, "top": top, "next": nxt}
     return out
@@ -145,7 +143,7 @@ def summary(p: dict) -> dict:
 
 def apply(db: Session, p: dict, *, actor: User | None) -> dict:
     """Do the moves. Returns the numbers whose saved plaque image shows the old number."""
-    images = {"wells": [], "sacrifices": [], "suqya": []}
+    images = {"wells": [], "sacrifices": []}
     w = [(r, n) for r, _, n, _ in p["wells"]["moves"]]
     if w:
         images["wells"] = rn.move_projects(db, w, actor=actor, source="workbook", why=WHY)
@@ -153,27 +151,6 @@ def apply(db: Session, p: dict, *, actor: User | None) -> dict:
     if s:
         res = rn.apply_moves(db, s, actor=actor, reason=WHY)
         images["sacrifices"] = res["plaque_image_old_number"]
-    q = p["suqya"]["moves"]
-    if q:
-        for r, _, n, _ in q:
-            r.suqya_no = rn.TMP + n
-        db.flush()
-        for r, old, n, why in q:
-            r.suqya_no = n
-            r.updated_at = utcnow()
-            if r.design and str(r.design.get("suqya_no") or "") == str(old):
-                r.design = {**r.design, "suqya_no": str(n)}
-            if r.plaque_saved_at:
-                images["suqya"].append(n)
-        db.flush()
-        moves = {old: n for _, old, n, _ in q}
-        for old, n in moves.items():
-            db.execute(update(AuditLog).where(AuditLog.entity_type == "suqya", AuditLog.entity_id == str(old))
-                       .values(entity_id=f"~{n}"))
-        db.execute(update(AuditLog).where(AuditLog.entity_type == "suqya", AuditLog.entity_id.like("~%"))
-                   .values(entity_id=func.substr(AuditLog.entity_id, 2)))
-        for r, old, n, why in q:
-            audit(db, "suqya.renumber", "suqya", n, actor=actor, before={"suqya_no": old}, after={"suqya_no": n, "why": why})
     db.flush()
     return images
 

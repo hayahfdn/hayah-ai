@@ -33,27 +33,29 @@ Guard rails enforced by the server, not by the AI: only edit/add/void operations
 For loading a newer copy of the Excel workbook over the data earlier imports loaded
 (`POST /api/admin/import-workbook/replace`, `app/services/workbook_replace.py`).
 
-1. **Preview** (saves nothing): counts of what is updated, deleted, kept and added, the wells and
+1. **Preview** (saves nothing): counts of what is updated, kept and added, the wells and
    sacrifices kept and why, the hand edits the new file will overwrite, and renumbering to check.
 2. **Apply**: type `REPLACE` (or `استبدال`). A database backup is written first
    (`app/services/backup.py`: `pg_dump` file plus a JSON copy of every table, in `<data>/backups`,
    downloadable from the page). If no backup can be written, nothing changes.
 
 Rules:
-* Only rows that came from a workbook import are touched (wells: their "created" timeline event says
-  `workbook_import`; sacrifices: their latest create record carries the import note; money rows: the ids
-  each import listed). Hand-typed, Shopify, WhatsApp and sample rows are never changed.
+* **No well, sacrifice or سقيا is ever deleted** (Hayah, 24 Dec 2026). One that is not in the file stays as
+  it is, under its number, and is listed.
+* **Existing numbers change only when agreed.** If the file gives an order another number, the preview lists
+  the change and the upload is refused (409) unless the box is ticked (`allow_moves`). The page also lists
+  the numbers the last upload changed.
+* **سقيا follow Shopify, not the file**: number, name, quantity and price stay as Shopify made them. The file
+  only fills in the cost and dates, when the order has the same number of سقيا in both. A cell that names two
+  orders (`#1640, #1641`) is skipped and listed. Rows without a Shopify number (cash) still come from the file.
 * Same number in the new file → **updated in place** (same record, so plaque, certificate, contract and
   invoice number, final video, tasks, chats, Shopify link, photos and history stay linked). An empty cell
   never wipes a value; notes typed in the system are kept; a new delivery date is recorded as approved.
-* Not in the new file → deleted, **unless work was added in the system** (any table linking to it, a
-  timeline event or delivery confirmation not from the import, a saved contract or plaque, a hand edit).
-  Those are kept and listed.
 * Money rows from earlier imports are replaced by the new file's money rows. A row matched to a Wise payment
   moves its match to the identical new row (same date, kind, direction, account, amount, reference), or is kept.
 * The earlier imports are marked removed (`workbook.import_removed` with `replaced_by`), and the replace is
-  logged as a new `workbook.import`, so it can itself be removed or replaced later. Full copies of deleted
-  rows are in the audit log (`workbook.replace_deleted`).
+  logged as a new `workbook.import`, so it can itself be removed or replaced later. Full copies of the
+  replaced money rows are in the audit log (`workbook.replace_deleted`).
 
 Restore a backup on the server if ever needed:
 `docker compose exec -T db pg_restore --clean --if-exists -U hayah -d hayah < hayah-…-before-replace.dump`
@@ -67,9 +69,9 @@ from the workbook's numbering.
   `Su ` + month is سقيا. The year comes from the sheet's order dates.
 - New columns read: `Shopify` (order number, all three kinds), `ملاحظات` on well sheets, `رقم الهاتف`
   on sacrifice sheets. سقيا rows keep quantity, price, cost (managers only), received and delivery dates.
-- **Replace all imported data** first moves every well, sacrifice and سقيا to the workbook number of its
-  Shopify order (`app/services/workbook_align.py`). Records the workbook does not have yet are numbered
-  right after the sheet's highest number. Then Shopify and hand-typed orders that are in the workbook take
+- **Replace all imported data** first moves every well and sacrifice to the workbook number of its
+  Shopify order (`app/services/workbook_align.py`), when the moves were agreed to (see above). Records the
+  workbook does not have keep their number. Then Shopify and hand-typed orders that are in the workbook take
   the workbook's values too (they are never deleted by a replace). The preview lists every number change.
 - Next numbers: wells and sacrifices are always highest + 1; the سقيا counter is reset to the highest
   سقيا after a replace.

@@ -66,10 +66,11 @@ async def import_workbook(file: UploadFile | None = File(None), url: str | None 
 
 @router.post("/replace")
 async def replace_workbook(file: UploadFile | None = File(None), url: str | None = Form(None), apply: bool = Form(False),
-                           confirm: str = Form(""), db: Session = Depends(get_db),
+                           confirm: str = Form(""), allow_moves: bool = Form(False), db: Session = Depends(get_db),
                            user: User = Depends(require_roles(ADMINS))):
     """Replace what earlier imports loaded with this workbook. Preview first; apply needs the word typed
-    (REPLACE or استبدال) and writes a database backup before anything changes."""
+    (REPLACE or استبدال) and writes a database backup before anything changes. Existing well and sacrifice
+    numbers change only with allow_moves (Hayah, 24 Dec 2026: projects are never re-ordered without asking)."""
     from fastapi.concurrency import run_in_threadpool
     from app.services import backup as bk, workbook_replace as wr
 
@@ -90,6 +91,11 @@ async def replace_workbook(file: UploadFile | None = File(None), url: str | None
         where = traceback.extract_tb(e.__traceback__)[-1]
         raise HTTPException(500, f"The upload stopped: {type(e).__name__}: {str(e)[:400]} "
                                  f"({where.filename.rsplit('/', 1)[-1]}:{where.lineno} {where.name}). Nothing was saved.")
+    moves = [m for v in report["numbers"].values() for m in v["moves"]]
+    if apply and moves and not allow_moves:
+        db.rollback()
+        raise HTTPException(409, f"This upload would change {len(moves)} existing numbers ("
+                                 + ", ".join(f"{m['from']}→{m['to']}" for m in moves[:10]) + "). Nothing was saved.")
     if apply:
         wr.finish(db, report, actor=user, backup=backup)
         db.commit()
@@ -111,7 +117,10 @@ def last_upload(db: Session = Depends(get_db), _: User = Depends(require_roles(A
     who = db.get(User, a.actor_user_id) if a.actor_user_id else None
     after = a.after or {}
     return {"file": a.entity_id, "at": a.at, "by": (who.full_name if who else None) or a.actor_label,
-            "after": after.get("after"), "sheet_last_order": after.get("sheet_last_order")}
+            "after": after.get("after"), "sheet_last_order": after.get("sheet_last_order"),
+            # the numbers that upload changed, so they can be checked against the numbers from before it
+            "moves": [{"kind": kind, "from": m["from"], "to": m["to"], "order": m.get("order")}
+                      for kind, v in (after.get("numbers") or {}).items() for m in v.get("moves") or []]}
 
 
 @backups.get("")

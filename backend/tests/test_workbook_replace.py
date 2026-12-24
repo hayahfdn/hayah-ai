@@ -68,7 +68,7 @@ def _v2():
                  [_t(1, "100", ref="A"), _t(3, "75", ref="C")])
 
 
-def test_replace_updates_in_place_keeps_work_and_deletes_the_rest(setup, db):
+def test_replace_updates_in_place_and_deletes_no_project(setup, db):
     from app.models import Project, Sacrifice, Transaction, WiseTransaction
     from app.services import workbook_replace as wr
     rep = wr.replace_all(db, _v2(), actor=setup["admin"], file="v2.xlsx")
@@ -76,22 +76,22 @@ def test_replace_updates_in_place_keeps_work_and_deletes_the_rest(setup, db):
     db.commit()
 
     wells = {p.well_id: p for p in db.scalars(select(Project).where(Project.is_sample.is_(False)))}
-    assert set(wells) == {7001, 7002, 7004}                # 7003 deleted, 7002 kept for its plaque,
-    # the hand-typed 7500 is not in the sheet and nobody worked on it: deleted (sheet only, 18 Dec 2026)
+    assert set(wells) == {7001, 7002, 7003, 7004, 7500}    # not in the sheet: kept, under the same number (24 Dec 2026)
     p1 = wells[7001]
     assert p1.id == setup["p1_id"]                         # same record: everything linked to it stays linked
     assert p1.customer_name == "New name" and p1.sale_amount == Decimal("200.00")
     assert p1.village == "Mithi"                           # not a workbook column: kept
     assert "Customer called on 20 Nov" in p1.notes         # notes typed in the system kept
     assert p1.delivery_date == date(2026, 11, 20)
-    assert rep["wells_kept"] == [{"number": 7002, "why": ["plaque"]}]
-    assert rep["wells_deleted"] == [7003, 7005]            # 7500 was first moved after the sheet's top
+    gone = ["not in the new file"]
+    assert rep["wells_kept"] == [{"number": 7002, "why": ["plaque"]}, {"number": 7003, "why": gone}, {"number": 7500, "why": gone}]
+    assert rep["after"]["wells"] == 5
     assert rep["hand_edits_overwritten"][0] == {"number": 7001, "fields": ["customer_name"]}
 
     sacs = {s.sacrifice_no: s for s in db.scalars(select(Sacrifice).where(Sacrifice.is_sample.is_(False)))}
-    assert set(sacs) == {5001, 5002, 5004}
+    assert set(sacs) == {5001, 5002, 5003, 5004}
     assert sacs[5001].donor_name == "Sac one renamed" and sacs[5001].sale_price == Decimal("120.00")
-    assert rep["sacrifices_kept"] == [{"number": 5002, "why": ["final video"]}]
+    assert rep["sacrifices_kept"] == [{"number": 5002, "why": ["final video"]}, {"number": 5003, "why": gone}]
 
     refs = sorted(t.reference for t in db.scalars(select(Transaction).where(Transaction.is_sample.is_(False))))
     assert refs == ["A", "C"]                              # B (only in the old workbook) is gone, no duplicate A
@@ -107,15 +107,15 @@ def test_replace_twice_and_remove_afterwards(setup, db, client):
         wr.finish(db, rep, actor=setup["admin"], backup={"files": []})
         db.commit()
     assert rep["previous_imports"] and len(rep["previous_imports"]) == 1   # only the last one is still active
-    assert rep["wells_deleted"] == [] and rep["hand_edits_overwritten"] == []  # the replace's own edits are not hand edits
-    assert rep["wells_kept"] == [{"number": 7002, "why": ["plaque"]}]
+    assert rep["hand_edits_overwritten"] == []  # the replace's own edits are not hand edits
+    assert [k["number"] for k in rep["wells_kept"]] == [7002, 7003, 7500]
     admin = login(client, "admin@hayah.local")
     imports = client.get("/api/admin/imports", headers=admin).json()
     assert [i["removed"] for i in imports] == [False, True, True]
     done = client.post(f"/api/admin/imports/{imports[0]['id']}/remove", headers=admin, params={"apply": True}).json()
     assert done["applied"]
     left = set(db.scalars(select(Project.well_id).where(Project.is_sample.is_(False))))
-    assert left == {7001, 7002}  # 7001 was edited by hand (its timeline shows it) and 7002 has a plaque: both kept
+    assert left == {7001, 7002, 7003, 7500}  # only 7004 came with that upload alone; 7001 was edited by hand (its timeline shows it) and 7002 has a plaque: both kept
 
 
 def _book(rows) -> bytes:
@@ -148,7 +148,7 @@ def test_replace_api_preview_confirm_backup_and_roles(client, seeded, tmp_path, 
     r = client.post("/api/admin/import-workbook/replace", headers=admin, files=f())
     assert r.status_code == 200, r.text
     pv = r.json()
-    assert not pv["applied"] and pv["wells_deleted"] == [7002] and pv["wells_updated"] == 1 and pv["wells_added"] == 1
+    assert not pv["applied"] and [k["number"] for k in pv["wells_kept"]] == [7002] and pv["wells_updated"] == 1 and pv["wells_added"] == 1
     assert client.get("/api/projects/7002", headers=admin).status_code == 200      # preview saved nothing
     assert list(bdir.iterdir()) == []                                          # and wrote no backup
 
@@ -159,7 +159,7 @@ def test_replace_api_preview_confirm_backup_and_roles(client, seeded, tmp_path, 
     assert r.status_code == 200, r.text
     out = r.json()
     assert out["applied"] and any(n.endswith(".json.gz") for n in out["backup"]["files"])
-    assert client.get("/api/projects/7002", headers=admin).status_code == 404
+    assert client.get("/api/projects/7002", headers=admin).status_code == 200      # not in the file: never deleted
     assert client.get("/api/projects/7001", headers=admin).json()["customer_name"] == "New"
     assert client.get("/api/projects/7003", headers=admin).status_code == 200
     names = [b["name"] for b in client.get("/api/admin/backups", headers=admin).json()]

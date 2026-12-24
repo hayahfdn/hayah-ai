@@ -3,29 +3,24 @@
 Hayah keeps the Excel workbook up to date and wants to load a newer copy over the old one.
 The safest way to do that without losing work done in the system since the first import:
 
-  * Only rows that came from a workbook import are touched. Wells and sacrifices typed in by hand,
-    Shopify and WhatsApp orders, and sample rows are never changed.
+  * Sample rows are never changed.
   * A well or sacrifice whose number is in the new workbook is UPDATED IN PLACE: the workbook's
     columns take the new values (an empty cell never wipes a value), and everything that hangs on
     it stays linked: plaque, certificate, contract and invoice number, final video, team tasks,
     WhatsApp chat, Shopify link, photos and its history. Notes typed in the system are kept.
-  * A well or sacrifice that is no longer in the new workbook is deleted, unless work was added to
-    it in the system (any of the above, a hand edit, a delivery confirmed from WhatsApp...). Those are
-    kept and listed, so nothing that took someone's time disappears.
+  * A well or sacrifice that is not in the new workbook is kept and listed.
   * All money rows from earlier imports are replaced by the money rows of the new workbook. A row
     that was matched to a Wise payment moves its match to the identical new row; if the new workbook
     has no identical row, the old row is kept and listed.
   * New numbers are added like a normal import.
 
-Sheet only (Hayah, 18 Dec 2026: "delete all data from shopify and export the data from the new sheet
-only, except shopify order number which starts with #"): the sheet is the whole list. Every well,
-sacrifice and سقيا that is not in the sheet is deleted, also ones that came from Shopify or were typed
-in, unless real work was done on it in the system (plaque, certificate, video, tasks, chats...).
-A Shopify link or an automatic change (Shopify, the sheet sync, numbering) is not work. Orders in the
-sheet keep their Shopify order number (#1444) from the sheet's Shopify column.
+Never delete an order (Hayah, 24 Dec 2026: do not delete projects and do not re-order them). This replaces
+the "sheet only" rule of 18 Dec 2026: an upload deletes no well, sacrifice or سقيا, and سقيا follow Shopify,
+not the sheet (workbook_import.sync_suqya). Orders in the sheet keep their Shopify order number (#1444)
+from the sheet's Shopify column.
 
 Before anything changes, a database backup is written (app/services/backup.py), and a full copy
-of every deleted row goes into the audit log.
+of every deleted money row goes into the audit log.
 """
 from __future__ import annotations
 
@@ -152,6 +147,7 @@ def attached_work(db: Session, wells: list[Project], sacs: list[Sacrifice]) -> t
 
 
 REPLACE_LABEL = "workbook replace"
+NOT_IN_FILE = "not in the new file"
 
 
 # ---------------------------------------------------------------- helpers
@@ -198,7 +194,7 @@ def _tx_key(t) -> tuple:
 def replace_all(db: Session, data: dict, *, actor: User, file: str) -> dict:
     """Do the whole replace in the caller's transaction. The caller commits (apply) or rolls back (preview)."""
     fin.ensure_workbook_defaults(db)
-    # 0. every well / sacrifice / سقيا moves to the number the workbook gives it (Hayah, 13 Dec 2026)
+    # 0. every well / sacrifice moves to the number the workbook gives it (Hayah, 13 Dec 2026)
     from app.services import workbook_align as align
     numbering = align.plan(db, data)
     numbers = align.summary(numbering)
@@ -206,8 +202,8 @@ def replace_all(db: Session, data: dict, *, actor: User, file: str) -> dict:
 
     found = imported_rows(db)
     txs = found["transactions"]
-    # Sheet only (18 Dec 2026): every well and sacrifice in the system is checked against the sheet, not only
-    # the ones earlier imports loaded. In the sheet: takes the sheet's values. Not in it: deleted unless worked on.
+    # Every well and sacrifice in the system is checked against the sheet, not only the ones earlier imports
+    # loaded. In the sheet: takes the sheet's values. Not in it: kept as it is and listed.
     wells = list(db.scalars(select(Project).where(Project.is_sample.is_(False), Project.merged_into_id.is_(None))))
     sacs = list(db.scalars(select(Sacrifice).where(Sacrifice.is_sample.is_(False))))
     w_work, s_work = attached_work(db, wells, sacs)
@@ -227,23 +223,21 @@ def replace_all(db: Session, data: dict, *, actor: User, file: str) -> dict:
     new_sacs = {s["sacrifice_no"]: s for s in data["sacrifices"]}
     rep = {"file": file, "previous_imports": [{"id": w.id, "file": w.entity_id, "at": w.at} for w in found["imports"]],
            "before": {"wells": len(wells), "sacrifices": len(sacs), "transactions": len(txs)},
-           "wells_updated": 0, "sacrifices_updated": 0, "wells_deleted": [], "sacrifices_deleted": [],
+           "wells_updated": 0, "sacrifices_updated": 0,
            "wells_kept": [], "sacrifices_kept": [], "transactions_deleted": 0, "transactions_kept": [],
            "wise_relinked": 0, "hand_edits_overwritten": [], "deliveries_changed": [], "renumbered_check": [],
            "numbers": numbers, "plaque_images_old_number": old_images, "sheet_last_order": cutoff,
            "wells_from_shopify": [], "sacrifices_from_shopify": []}
 
-    # --- wells: update in place, or delete / keep
-    drop_w, upd_w = [], []
+    # --- wells: update in place, or keep
+    upd_w = []
     for p in sorted(wells, key=lambda p: p.well_id):
         w = new_wells.get(p.well_id)
         if w is None:
             if why := newer(w_keys, p):
                 rep["wells_from_shopify"].append({"number": p.well_id, "why": [why]})
-            elif p.id in w_work:
-                rep["wells_kept"].append({"number": p.well_id, "why": w_work[p.id]})
             else:
-                drop_w.append(p)
+                rep["wells_kept"].append({"number": p.well_id, "why": w_work.get(p.id, [NOT_IN_FILE])})
             continue
         upd_w.append(p.well_id)
         c = con(w.get("contractor"))
@@ -281,16 +275,14 @@ def replace_all(db: Session, data: dict, *, actor: User, file: str) -> dict:
         rep["wells_updated"] += 1
 
     # --- sacrifices
-    drop_s, upd_s = [], []
+    upd_s = []
     for s in sorted(sacs, key=lambda s: s.sacrifice_no):
         n = new_sacs.get(s.sacrifice_no)
         if n is None:
             if why := newer(s_keys, s):
                 rep["sacrifices_from_shopify"].append({"number": s.sacrifice_no, "why": [why]})
-            elif s.id in s_work:
-                rep["sacrifices_kept"].append({"number": s.sacrifice_no, "why": s_work[s.id]})
             else:
-                drop_s.append(s)
+                rep["sacrifices_kept"].append({"number": s.sacrifice_no, "why": s_work.get(s.id, [NOT_IN_FILE])})
             continue
         upd_s.append(s.sacrifice_no)
         c = con(n.get("contractor"))
@@ -331,19 +323,15 @@ def replace_all(db: Session, data: dict, *, actor: User, file: str) -> dict:
 
     # --- delete (a full copy goes to the audit log first)
     audit(db, "workbook.replace_deleted", "workbook", file, actor=actor,
-          before={"wells": [snapshot(p) for p in drop_w], "sacrifices": [snapshot(s) for s in drop_s],
-                  "transactions": [snapshot(t) for t in drop_t]})
-    _delete(db, drop_w, drop_s, drop_t)
-    rep["wells_deleted"] = [p for p in sorted(x.well_id for x in drop_w)]
-    rep["sacrifices_deleted"] = sorted(x.sacrifice_no for x in drop_s)
+          before={"transactions": [snapshot(t) for t in drop_t]})
+    _delete(db, drop_t)
     rep["transactions_deleted"] = len(drop_t)
 
     # --- load the rest of the new workbook like a normal import (numbers in use are skipped and reported)
     rest = {**data, "wells": [w for w in data["wells"] if w.get("well_id") not in set(upd_w)],
             "sacrifices": [s for s in data["sacrifices"] if s["sacrifice_no"] not in set(upd_s)], "suqya": []}
     imp = import_full_workbook(db, rest, actor=actor)
-    rep["suqya"] = sync_suqya(db, data.get("suqya") or [], actor=actor, update_existing=True, delete_missing=True,
-                              sheet_only=True, keep_after=cutoff)
+    rep["suqya"] = sync_suqya(db, data.get("suqya") or [], actor=actor, update_existing=True)
     align.set_suqya_counter(db)
     imp["contractors_created"] = sorted(set(imp["contractors_created"]) | set(created_con))
 
@@ -366,7 +354,7 @@ def replace_all(db: Session, data: dict, *, actor: User, file: str) -> dict:
         wt.transaction_id = twin.id
         db.flush()
         audit(db, "workbook.replace_deleted", "workbook", file, actor=actor, before={"transactions": [snapshot(t)]})
-        _delete(db, [], [], [t])
+        _delete(db, [t])
         rep["transactions_deleted"] += 1
         rep["wise_relinked"] += 1
 
@@ -375,8 +363,8 @@ def replace_all(db: Session, data: dict, *, actor: User, file: str) -> dict:
     imp["created"]["sacrifices"] += upd_s
     rep["import"] = {k: v for k, v in imp.items() if k != "created"}
     rep["created"] = imp["created"]
-    rep["after"] = {"wells": len(imp["created"]["wells"]) + len(rep["wells_kept"]),
-                    "sacrifices": len(imp["created"]["sacrifices"]) + len(rep["sacrifices_kept"]),
+    rep["after"] = {"wells": len(imp["created"]["wells"]) + len(rep["wells_kept"]) + len(rep["wells_from_shopify"]),
+                    "sacrifices": len(imp["created"]["sacrifices"]) + len(rep["sacrifices_kept"]) + len(rep["sacrifices_from_shopify"]),
                     "transactions": len(imp["created"]["transactions"]) + len(rep["transactions_kept"])}
     rep["wells_added"] = imp["wells"]
     rep["sacrifices_added"] = imp["sacrifices"]
@@ -395,29 +383,8 @@ def _orig_snapshot(db: Session, action: str, entity_id) -> dict | None:
     return _restore_types(model, a.after or {})
 
 
-def _delete(db: Session, wells: list[Project], sacs: list[Sacrifice], txs: list[Transaction]) -> None:
-    from sqlalchemy import update
-    from app.models import ShopifyOrderItem
-    pids = [p.id for p in wells]
-    if pids:  # the Shopify order and a sheep add-on stay; only their link to the deleted well goes
-        db.execute(update(ShopifyOrderItem).where(ShopifyOrderItem.project_id.in_(pids)).values(project_id=None))
-        db.execute(update(Sacrifice).where(Sacrifice.parent_project_id.in_(pids)).values(parent_project_id=None)
-                   .execution_options(synchronize_session=False))
-    if sacs:
-        db.execute(update(ShopifyOrderItem).where(ShopifyOrderItem.sacrifice_id.in_([x.id for x in sacs])).values(sacrifice_id=None))
-    # the automatic plaque draft goes with its order (a real plaque keeps the order, so never gets here)
-    pl_ids = list(db.scalars(select(Plaque.id).where(or_(Plaque.project_id.in_(pids or [-1]),
-                                                          Plaque.sacrifice_id.in_([x.id for x in sacs] or [-1])))))
-    if pl_ids:
-        db.execute(update(Plaque).where(Plaque.id.in_(pl_ids)).values(current_version_id=None, approved_version_id=None))
-        db.execute(delete(PlaqueVersion).where(PlaqueVersion.plaque_id.in_(pl_ids)))
-        db.execute(delete(Plaque).where(Plaque.id.in_(pl_ids)).execution_options(synchronize_session=False))
-    if pids:
-        db.execute(delete(DeliveryConfirmation).where(DeliveryConfirmation.project_id.in_(pids)))
-        db.execute(delete(ProjectEvent).where(ProjectEvent.project_id.in_(pids)))
-        db.execute(delete(Project).where(Project.id.in_(pids)).execution_options(synchronize_session=False))
-    if sacs:
-        db.execute(delete(Sacrifice).where(Sacrifice.id.in_([s.id for s in sacs])).execution_options(synchronize_session=False))
+def _delete(db: Session, txs: list[Transaction]) -> None:
+    """Money rows only: an upload never deletes a well, a sacrifice or a سقيا."""
     if txs:
         db.execute(delete(Transaction).where(Transaction.id.in_([t.id for t in txs])).execution_options(synchronize_session=False))
     db.flush()

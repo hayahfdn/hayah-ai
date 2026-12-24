@@ -1,10 +1,10 @@
 import OpenIcon from "../OpenIcon";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { api, download, Project } from "../api";
+import { download, Project } from "../api";
 import { EDITORS, MANAGERS, useAuth } from "../App";
 import { useI18n } from "../i18n";
-import { Empty, ErrorBox, Modal, Status, toast, useApi } from "../ui";
+import { Empty, ErrorBox, Modal, Status, useApi } from "../ui";
 import ProjectForm from "./ProjectForm";
 import PlaqueBadge from "../plaque/PlaqueBadge";
 import { AddonChips } from "../AddonPicker";
@@ -30,9 +30,7 @@ export default function Projects() {
       <div className="topbar"><h1>{t("nav_projects")}</h1>
         <div style={{ display: "flex", gap: 8 }}>
           {can(...MANAGERS) && <button onClick={() => download("/api/projects/export.csv", "hayah-projects.csv")}>{t("export_csv")}</button>}
-          {can(...EDITORS) && <button title={t("resort_help")} onClick={async () => {
-            try { await api("/api/projects/resort", { method: "POST" }); const n = new URLSearchParams(params); n.delete("page"); n.delete("sort"); setParams(n); reload(); toast(t("resort_done")); }
-            catch (e: any) { toast(e.message); } }}>⇅ {t("resort")}</button>}
+          {q.sort && <button title={t("resort_help")} onClick={() => { const n = new URLSearchParams(params); n.delete("page"); n.delete("sort"); setParams(n); }}>⇅ {t("resort")}</button>}
           {can(...EDITORS) && <button className="primary" onClick={() => setCreating(true)}>+ {t("new_project")}</button>}
         </div>
       </div>

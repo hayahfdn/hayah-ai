@@ -125,17 +125,18 @@ def last_upload(db: Session = Depends(get_db), _: User = Depends(require_roles(A
 
 @router.get("/missing")
 def missing_orders(db: Session = Depends(get_db), _: User = Depends(require_roles(ADMINS))):
-    """How many wells, sacrifices and سقيا of Shopify orders an upload deleted and are still missing."""
-    from app.services.restore_deleted import missing_items
-    return {"missing": len(missing_items(db))}
+    """How many wells, sacrifices and سقيا of Shopify orders an upload deleted and are still missing, and how many
+    سقيا stand in the wrong place or twice."""
+    from app.services.restore_deleted import missing_items, suqya_to_fix
+    return {"missing": len(missing_items(db)), "suqya": suqya_to_fix(db)}
 
 
 @router.post("/restore")
-def restore_missing(apply: bool = Form(False), db: Session = Depends(get_db), user: User = Depends(require_roles(ADMINS))):
-    """Bring them back under their numbers. Preview first (saves nothing); apply writes a database backup first."""
+def restore_missing(apply: bool = Form(False), delete_ids: list[int] = Form([]), db: Session = Depends(get_db), user: User = Depends(require_roles(ADMINS))):
+    """Bring them back under their numbers and put سقيا in place. delete_ids: duplicate سقيا to delete. Preview first (saves nothing); apply writes a database backup first."""
     from app.services import backup as bk, restore_deleted
     backup = bk.make_backup("before-restore") if apply else None
-    report = restore_deleted.restore(db, actor=user)
+    report = restore_deleted.restore(db, actor=user, delete_ids=set(delete_ids))
     if apply:
         db.commit()
     else:

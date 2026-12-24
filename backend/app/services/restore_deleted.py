@@ -12,7 +12,10 @@ the upload took the numbers of the deleted ones.
     after the last record before it. Orders that took a deleted order's number move to their own place.
     Records without a Shopify number keep theirs. سقيا are put back in this order too: the Shopify sync had
     already made the deleted ones again, under new numbers.
-Nothing is deleted. Safe to run again: when nothing is missing, nothing changes.
+  * سقيا out of place (Hayah, 24 Dec 2026: #1319 stood at 149, between 137 and #1640): the Shopify sync had made a
+    second record of an old order. An old order's سقيا numbered after the old ones goes back to its free place; a
+    second copy goes last. The سقيا from #1640 on then follow the old ones without a jump.
+Nothing is deleted, except a duplicate سقيا a manager ticks. Safe to run again: when all is in place, nothing changes.
 """
 from __future__ import annotations
 
@@ -109,18 +112,120 @@ def _merged_suqya(db: Session) -> list[Suqya]:
     return [s for s in db.scalars(select(Suqya).order_by(Suqya.suqya_no)) if len(rn.order_numbers(s.shopify_order)) > 1]
 
 
+def _units(db: Session, cfg: dict) -> dict[str, int]:
+    """{order number: how many سقيا the order has on Shopify} for orders that are not cancelled."""
+    out: dict[str, int] = {}
+    for o in db.scalars(select(ShopifyOrder).where(ShopifyOrder.cancelled.is_(False), ShopifyOrder.raw.is_not(None))):
+        lines = [li for li in o.raw.get("lines") or []
+                 if shopify.is_suqya({"title": li.get("title") or "", "variant_title": li.get("variant_title")}, cfg)]
+        if lines and (key := rn.order_key(o.name)):
+            out[key] = sum(int(li.get("quantity") or 1) for li in lines)
+    return out
+
+
+def suqya_plan(db: Session, cfg: dict, *, shopify_order: bool = False) -> dict:
+    """Where every سقيا belongs, without changing anything.
+      stray: an order before #1640 whose سقيا is numbered after the last one of those orders
+      copies: [(second record, the one it repeats)]: more records than the order has on Shopify, with the same
+              boxes and price as one that stays
+      moves: [(record, new number)]. shopify_order: from #1640 on, sort by Shopify number; otherwise the
+             order they are in now is kept."""
+    recs = sorted(align._records(db, "suqya"), key=lambda s: s.suqya_no)
+    keys = align.order_keys(db, "suqya", recs)
+    merged, units = {s.id for s in _merged_suqya(db)}, _units(db, cfg)
+    own = [s for s in recs if s.id not in merged and keys[s.id]]
+    old = [s for s in own if int(keys[s.id]) < FROM_ORDER]
+    last = max((int(keys[s.id]) for s in old), default=0)
+    base = min((s.suqya_no for s in old if int(keys[s.id]) == last),  # the last old one; without any, the start of the rest
+               default=min((s.suqya_no for s in recs if keys[s.id]), default=1) - 1)
+    kept: dict[str, list[Suqya]] = {}
+    copies = []
+    for s in own:
+        mine = kept.setdefault(keys[s.id], [])
+        same = next((k for k in mine if (k.quantity, k.sale_price) == (s.quantity, s.sale_price)), None)
+        late = int(keys[s.id]) >= FROM_ORDER or s.suqya_no > base
+        if late and same is not None and keys[s.id] in units and len(mine) >= units[keys[s.id]]:
+            copies.append((s, same))
+        else:
+            mine.append(s)
+    second = {s.id for s, _ in copies}
+    target: dict[int, int] = {}
+    used = {s.suqya_no for s in recs}
+    stray = [s for s in old if s.suqya_no > base and s.id not in second]
+    for s in sorted(stray, key=lambda s: (int(keys[s.id]), s.suqya_no)):  # back between its neighbours, if a number is free
+        k = int(keys[s.id])
+        settled = [(int(keys[x.id]), target.get(x.id, x.suqya_no)) for x in old
+                   if x.id not in second and (x.suqya_no <= base or x.id in target)]
+        below = [n for key, n in settled if key <= k]
+        above = [n for key, n in settled if key > k]
+        free = next((n for n in range(max(below) + 1, min(above)) if n not in used), None) if below and above else None
+        if free:
+            target[s.id] = free
+            used.add(free)
+    late = [s for s in own if int(keys[s.id]) >= FROM_ORDER and s.id not in second]
+    if shopify_order:
+        item = dict(db.execute(select(ShopifyOrderItem.suqya_id, ShopifyOrderItem.id).where(ShopifyOrderItem.suqya_id.is_not(None))).all())
+        late.sort(key=lambda s: (int(keys[s.id]), item.get(s.id, 0), s.suqya_no))
+    line = late + sorted([s for s in recs if s.id in merged or s.id in second], key=lambda s: s.suqya_no)
+    fixed = {target.get(s.id, s.suqya_no) for s in recs if s not in line}
+    n = base
+    for s in line:
+        n += 1
+        while n in fixed:
+            n += 1
+        target[s.id] = n
+    return {"stray": [s for s in stray if s.id in target], "copies": copies,
+            "moves": [(s, target[s.id]) for s in recs if s.id in target]}
+
+
+def suqya_to_fix(db: Session) -> int:
+    """How many سقيا stand in the wrong place or twice."""
+    p = suqya_plan(db, shopify.config(db))
+    return len(p["stray"]) + len(p["copies"])
+
+
+def _relink(db: Session, copies: list[tuple]) -> None:
+    """The Shopify item points to the record that stays, so deleting the copy never makes the sync create it again."""
+    for s, keep in copies:
+        if db.scalar(select(ShopifyOrderItem.id).where(ShopifyOrderItem.suqya_id == keep.id).limit(1)) is None:
+            for i in db.scalars(select(ShopifyOrderItem).where(ShopifyOrderItem.suqya_id == s.id)):
+                i.suqya_id = keep.id
+    db.flush()
+
+
+def _delete_copies(db: Session, ids: set[int], copies: list[tuple], actor: User | None) -> list[dict]:
+    """Delete the duplicates a manager ticked. One with a saved or sent plaque is always kept. What the copy knows
+    and the record that stays does not (cost, dates) moves over; the audit log keeps the whole row."""
+    from app.services.audit import snapshot
+    keep = {s.id: k for s, k in copies}
+    out = []
+    for s in [s for s, _ in copies] + _merged_suqya(db):
+        if s.id not in ids or s.plaque_saved_at or s.sent_at:
+            continue
+        if db.scalar(select(ShopifyOrderItem.id).where(ShopifyOrderItem.suqya_id == s.id).limit(1)) is not None:
+            continue  # still the only record of a Shopify item
+        if k := keep.get(s.id):
+            for f in ("cost", "received_date", "delivery_date"):
+                if getattr(k, f) is None:
+                    setattr(k, f, getattr(s, f))
+        audit(db, "suqya.delete", "suqya", s.suqya_no, actor=actor, before=snapshot(s), after={"why": "duplicate"})
+        out.append({"kind": "suqya", "number": s.suqya_no, "order": s.shopify_order})
+        db.delete(s)
+    db.flush()
+    return out
+
+
 def _targets(db: Session, kind: str, first: int) -> list[tuple]:
-    """[(record, new number)] for every record of an order from `first` on."""
+    """[(record, new number)] for every well or sacrifice of an order from `first` on."""
     _, num, fk = align.KINDS[kind]
     recs = align._records(db, kind)
     keys = align.order_keys(db, kind, recs)
     item = dict(db.execute(select(fk, ShopifyOrderItem.id).where(fk.is_not(None))).all())
-    merged = {s.id for s in _merged_suqya(db)} if kind == "suqya" else set()
     late = [r for r in recs if keys[r.id] and int(keys[r.id]) >= first]
     fixed = {getattr(r, num) for r in recs if r not in late}
     n = max((getattr(r, num) for r in recs if keys[r.id] and int(keys[r.id]) < first), default=min(getattr(r, num) for r in late) - 1)
     out = []
-    for r in sorted(late, key=lambda r: (r.id in merged, int(keys[r.id]), item.get(r.id, 0), getattr(r, num))):
+    for r in sorted(late, key=lambda r: (int(keys[r.id]), item.get(r.id, 0), getattr(r, num))):
         n += 1
         while n in fixed:
             n += 1
@@ -145,14 +250,14 @@ def _move_suqya(db: Session, moves: list[tuple], actor: User | None) -> list[int
     return [n for s, _, n in moves if s.plaque_saved_at]
 
 
-def restore(db: Session, *, actor: User | None) -> dict:
-    """Do it in the caller's transaction. The caller commits (apply) or rolls back (preview)."""
+def restore(db: Session, *, actor: User | None, delete_ids: set[int] | None = None) -> dict:
+    """delete_ids: duplicate سقيا the manager ticked. Do it in the caller's transaction. The caller commits (apply) or rolls back (preview)."""
     db.execute(text("select pg_advisory_xact_lock(:k)"), {"k": shopify.LOCK_ID})  # no Shopify order comes in meanwhile
     items = missing_items(db)
-    rep = {"restored": [], "moved": [], "failed": [], "duplicates": [], "plaque_images_old_number": []}
-    if not items:
-        return rep
+    rep = {"restored": [], "moved": [], "failed": [], "duplicates": [], "deleted": [], "plaque_images_old_number": []}
     cfg, copies, wells = shopify.config(db), _copies(db), {}
+    if not items and not suqya_to_fix(db) and not _merged_suqya(db):
+        return rep
     first: dict[str, int] = {}
     old_no = {(k, r.id): getattr(r, align.KINDS[k][1]) for k in align.KINDS for r in align._records(db, k)}
     order = {"well": 0, "sacrifice": 1, "suqya": 2}  # wells first, so a sheep bought with one finds it
@@ -170,12 +275,14 @@ def restore(db: Session, *, actor: User | None) -> dict:
         kind = KINDS[item.kind]
         first[kind] = min(first.get(kind, int(key)), int(key))
         done.append((kind, getattr(item, LINK[item.kind]), o.name, item.title))
-    merged = _merged_suqya(db)
-    if merged:
-        first["suqya"] = min([int(n) for s in merged for n in rn.order_numbers(s.shopify_order)] + [first.get("suqya", 10**9)])
+    back = first.pop("suqya", None) is not None
+    twice = suqya_plan(db, cfg)["copies"]
+    _relink(db, twice)
+    rep["deleted"] = _delete_copies(db, delete_ids or set(), twice, actor)
 
-    for kind, start in first.items():
-        targets = _targets(db, kind, start)
+    plan = suqya_plan(db, cfg, shopify_order=back)
+    todo = [(kind, _targets(db, kind, start)) for kind, start in first.items()] + [("suqya", plan["moves"])]
+    for kind, targets in todo:
         if kind == "wells":
             images = rn.move_projects(db, targets, actor=actor, source="shopify", why=WHY)
         elif kind == "sacrifices":
@@ -192,7 +299,9 @@ def restore(db: Session, *, actor: User | None) -> dict:
         r = db.get(model, rid)
         rep["restored"].append({"kind": kind, "number": getattr(r, num), "order": name, "title": title,
                                 "name": getattr(r, "customer_name", None) or getattr(r, "donor_name", None)})
-    rep["duplicates"] = [{"kind": "suqya", "number": s.suqya_no, "order": s.shopify_order} for s in merged]
+    rep["duplicates"] = [{"kind": "suqya", "id": s.id, "number": s.suqya_no, "order": s.shopify_order, "same_as": same and same.suqya_no,
+                          "locked": bool(s.plaque_saved_at or s.sent_at)}
+                         for s, same in plan["copies"] + [(m, None) for m in _merged_suqya(db)]]
     rep["restored"].sort(key=lambda x: (list(align.KINDS).index(x["kind"]), x["number"]))
     audit(db, "workbook.restored", "workbook", None, actor=actor, after=rep)
     psvc.queue_sheet_sync(db)

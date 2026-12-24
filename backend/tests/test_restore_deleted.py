@@ -62,13 +62,13 @@ def test_deleted_orders_come_back_in_shopify_order(client, shop, db, tmp_path, m
     staff = login(client, "staff@hayah.local")
     url = "/api/admin/import-workbook"
     assert client.post(f"{url}/restore", headers=staff).status_code == 403
-    assert client.get(f"{url}/missing", headers=shop).json() == {"missing": 7}
+    assert client.get(f"{url}/missing", headers=shop).json() == {"missing": 7, "suqya": 0}
     lost = _numbers(db)
     pv = client.post(f"{url}/restore", headers=shop).json()
     assert not pv["applied"] and len(pv["restored"]) == 7 and pv["failed"] == [] and _numbers(db) == lost   # preview saves nothing
     r = client.post(f"{url}/restore", headers=shop, data={"apply": "true"}).json()
     assert r["applied"] and [(m["from"], m["to"], m["order"]) for m in r["moved"]] == [(1401, 1403, "#1752"), (1, 4, "#1640, #1641")]
-    assert r["duplicates"] == [{"kind": "suqya", "number": 4, "order": "#1640, #1641"}]   # kept and listed, never deleted
+    assert [(d["number"], d["order"]) for d in r["duplicates"]] == [(4, "#1640, #1641")]   # kept and listed, never deleted
 
     after = _numbers(db)
     assert after[0] == {**before[0], "#1752": 1403} and after[1] == before[1]
@@ -77,6 +77,86 @@ def test_deleted_orders_come_back_in_shopify_order(client, shop, db, tmp_path, m
     assert back.village == "Mithi" and back.customer_name == "Test Donor"     # with what was typed in the system
     sheep = db.scalar(select(Sacrifice).where(Sacrifice.shopify_order == "#1726"))
     assert sheep.parent_project_id == psvc.get_by_well_id(db, 1402).id
-    assert client.get(f"{url}/missing", headers=shop).json() == {"missing": 0}
+    assert client.get(f"{url}/missing", headers=shop).json() == {"missing": 0, "suqya": 0}
     _send(client, 1756, [well(1756)])
     assert _numbers(db)[0]["#1756"] == 1404
+
+
+WATER = "خدمة سقيا الماء لضيوف الرحمن في مكة"
+
+
+def _water(client, n, price=29, boxes="100 عبوة", qty=1):
+    _send(client, n, [line(n * 10, WATER, price, qty=qty, variant=boxes)])
+
+
+def _suqya(db):
+    return _numbers(db)[2]
+
+
+def test_old_suqya_made_twice_goes_back_in_place(client, shop, db, tmp_path, monkeypatch):  # noqa: F811
+    """Hayah's photo, 24 Dec 2026: #1319 (113) stood again at 149, and #1640 started after it instead of after 137."""
+    from decimal import Decimal
+
+    from app.models import ShopifyOrderItem, Suqya
+    from app.services import backup as bk, shopify as svc
+    monkeypatch.setattr(bk, "backup_dir", lambda: tmp_path)
+    url = "/api/admin/import-workbook"
+    _water(client, 1319, 1330, "5000 عبوة")
+    _water(client, 1581)
+    copy = Suqya(suqya_no=14, donor_name="copy", shopify_order="#1319", quantity=5000, sale_price=1330, cost=Decimal(660))
+    db.add(copy)
+    db.flush()
+    item = db.scalar(select(ShopifyOrderItem).where(ShopifyOrderItem.line_item_id == 13190))
+    item.suqya_id = copy.id                                  # the sync's second record holds the link
+    db.commit()
+    _water(client, 1640, qty=2)
+    _water(client, 1641)
+    db.add(Suqya(suqya_no=18, donor_name="two", shopify_order="#1640, #1641"))
+    db.commit()
+    assert [n for n, _ in _suqya(db)] == [1, 2, 14, 15, 16, 17, 18]
+
+    assert client.get(f"{url}/missing", headers=shop).json() == {"missing": 0, "suqya": 1}
+    lost = _suqya(db)
+    pv = client.post(f"{url}/restore", headers=shop).json()
+    assert _suqya(db) == lost and pv["deleted"] == []
+    assert [(m["from"], m["to"]) for m in pv["moved"]] == [(14, 6), (15, 3), (16, 4), (17, 5), (18, 7)]
+    assert [(d["number"], d["same_as"]) for d in pv["duplicates"]] == [(6, 1), (7, None)]
+
+    # without a tick nothing is deleted
+    client.post(f"{url}/restore", headers=shop, data={"apply": "true"})
+    fixed = [(1, "#1319"), (2, "#1581"), (3, "#1640"), (4, "#1640"), (5, "#1641")]
+    assert _suqya(db) == fixed + [(6, "#1319"), (7, "#1640, #1641")]
+    # ticked: the copy goes, its cost stays on the original, and the sync does not make it again
+    ids = [d["id"] for d in pv["duplicates"]]
+    r = client.post(f"{url}/restore", headers=shop, data={"apply": "true", "delete_ids": ids}).json()
+    assert len(r["deleted"]) == 2 and r["duplicates"] == [] and _suqya(db) == fixed
+    assert db.scalar(select(Suqya.cost).where(Suqya.suqya_no == 1)) == 660
+    assert svc.import_missing_suqya(db) == []
+    assert client.get(f"{url}/missing", headers=shop).json() == {"missing": 0, "suqya": 0}
+    _water(client, 1650)
+    assert _suqya(db)[-1] == (6, "#1650")
+
+
+def test_old_suqya_with_a_free_place_returns_to_it(client, shop, db, tmp_path, monkeypatch):  # noqa: F811
+    from app.models import Suqya
+    from app.services import backup as bk
+    monkeypatch.setattr(bk, "backup_dir", lambda: tmp_path)
+    for n in (1299, 1319, 1581, 1640):
+        _water(client, n)
+    db.scalar(select(Suqya).where(Suqya.shopify_order == "#1640")).suqya_no = 10
+    db.scalar(select(Suqya).where(Suqya.shopify_order == "#1319")).suqya_no = 9
+    db.commit()
+    client.post("/api/admin/import-workbook/restore", headers=shop, data={"apply": "true"})
+    assert _suqya(db) == [(1, "#1299"), (2, "#1319"), (3, "#1581"), (4, "#1640")]
+
+
+def test_sync_links_a_workbook_suqya_instead_of_a_second_one(client, shop, db):  # noqa: F811
+    from app.models import ShopifyOrderItem, Suqya
+    from app.services import shopify as svc
+    _water(client, 1319, 1330, "5000 عبوة")
+    db.scalar(select(ShopifyOrderItem).where(ShopifyOrderItem.line_item_id == 13190)).suqya_id = None
+    db.commit()
+    assert svc.import_missing_suqya(db) == ["#1319: سقيا 1"]
+    db.commit()
+    assert _suqya(db) == [(1, "#1319")] and svc.import_missing_suqya(db) == []
+    assert db.scalar(select(Suqya.id)) == db.scalar(select(ShopifyOrderItem.suqya_id))

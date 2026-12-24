@@ -671,6 +671,13 @@ def _unit_fields(db: Session, o: dict, x: dict, cfg: dict) -> dict:
             "title": f"{li['title']} {li.get('variant_title') or ''}"}
 
 
+def _unlinked_suqya(db: Session, name: str, boxes: int) -> Suqya | None:
+    """A سقيا of this order alone, with these boxes, that no Shopify item points to yet."""
+    linked = select(ShopifyOrderItem.suqya_id).where(ShopifyOrderItem.suqya_id.is_not(None))
+    return db.scalar(select(Suqya).where(func.replace(func.trim(Suqya.shopify_order), "#", "") == _order_no(name),
+                                         Suqya.quantity == boxes, Suqya.id.not_in(linked)).order_by(Suqya.suqya_no).limit(1))
+
+
 def _create_unit(db: Session, row: ShopifyOrder, o: dict, x: dict, cfg: dict, paid: bool,
                  item: ShopifyOrderItem | None = None, match: str | None = None) -> str:
     """Create the well or sacrifice for one unit and link it. Returns e.g. 'well 1350'."""
@@ -689,8 +696,14 @@ def _create_unit(db: Session, row: ShopifyOrder, o: dict, x: dict, cfg: dict, pa
     item = item or ShopifyOrderItem(order_id=row.id, line_item_id=li["id"], unit=x["unit"])
     item.title, item.kind, item.amount, item.match = li["title"][:300], x["kind"], x["amount"], match
     if x["kind"] == "suqya":
+        boxes = suqya_svc.boxes_in(f"{li.get('variant_title') or ''} {li['title']}")
+        if s := _unlinked_suqya(db, o["name"], boxes):  # already here (from the workbook): link it, never a second one
+            item.suqya_id = s.id
+            db.add(item)
+            db.flush()
+            return f"سقيا {s.suqya_no}"
         s = suqya_svc.create(db, {
-            "order_date": day, "quantity": suqya_svc.boxes_in(f"{li.get('variant_title') or ''} {li['title']}"),
+            "order_date": day, "quantity": boxes,
             "donor_name": ((f["dedication"] or f["donor"] or "") if not x.get("parent") else (f["dedication"] or f["donor"] or ""))[:300] or None,
             "customer_name": (f["donor"] or o.get("customer_name") or "")[:200] or None,
             "customer_phone": f["phone"], "_phone_hints": [o.get("phone")], "_phone_fallback_country": o.get("country_code"),

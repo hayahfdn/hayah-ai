@@ -67,6 +67,12 @@ sacrifice or سقيا (`app/services/restore_deleted.py`, `GET …/missing`, `PO
 is written, the records come back from the audit log's copy (or from the Shopify order), and numbers follow the
 order of the Shopify orders again. Nothing is deleted.
 
+The same card shows «أرقام سقيا في غير مكانها» when a سقيا of an order before #1640 is numbered after the old ones, or
+an order has a second copy (#1319 stood at 113 and again at 149, so #1640 started after it). The fix puts an old one
+back in its free place, lets #1640 and later follow the old ones without a jump, and puts copies last. A copy
+is deleted only when a manager ticks it, and never when its plaque was saved or sent. The Shopify sync now links a
+سقيا that came from the workbook instead of making a second one.
+
 ## Orders and numbers follow the workbook (13 Dec 2026)
 
 Hayah: the system's orders (wells, sacrifices, سقيا) must match the workbook, and new orders continue

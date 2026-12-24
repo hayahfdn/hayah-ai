@@ -60,6 +60,13 @@ Rules:
 Restore a backup on the server if ever needed:
 `docker compose exec -T db pg_restore --clean --if-exists -U hayah -d hayah < hayah-…-before-replace.dump`
 
+## Restore orders an upload deleted (24 Dec 2026)
+
+Settings → Import workbook shows «طلبات شوبيفاي ناقصة من النظام» when a Shopify order from #1640 on lost its well,
+sacrifice or سقيا (`app/services/restore_deleted.py`, `GET …/missing`, `POST …/restore`). Preview, then restore: a backup
+is written, the records come back from the audit log's copy (or from the Shopify order), and numbers follow the
+order of the Shopify orders again. Nothing is deleted.
+
 ## Orders and numbers follow the workbook (13 Dec 2026)
 
 Hayah: the system's orders (wells, sacrifices, سقيا) must match the workbook, and new orders continue

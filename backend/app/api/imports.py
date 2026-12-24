@@ -123,6 +123,26 @@ def last_upload(db: Session = Depends(get_db), _: User = Depends(require_roles(A
                       for kind, v in (after.get("numbers") or {}).items() for m in v.get("moves") or []]}
 
 
+@router.get("/missing")
+def missing_orders(db: Session = Depends(get_db), _: User = Depends(require_roles(ADMINS))):
+    """How many wells, sacrifices and سقيا of Shopify orders an upload deleted and are still missing."""
+    from app.services.restore_deleted import missing_items
+    return {"missing": len(missing_items(db))}
+
+
+@router.post("/restore")
+def restore_missing(apply: bool = Form(False), db: Session = Depends(get_db), user: User = Depends(require_roles(ADMINS))):
+    """Bring them back under their numbers. Preview first (saves nothing); apply writes a database backup first."""
+    from app.services import backup as bk, restore_deleted
+    backup = bk.make_backup("before-restore") if apply else None
+    report = restore_deleted.restore(db, actor=user)
+    if apply:
+        db.commit()
+    else:
+        db.rollback()
+    return {"applied": apply, "backup": backup, **report}
+
+
 @backups.get("")
 def list_backups(_: User = Depends(require_roles(ADMINS))):
     from app.services.backup import list_backups as lb

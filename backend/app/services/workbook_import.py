@@ -218,6 +218,7 @@ def sync_suqya(db: Session, rows: list[dict], *, actor: User, update_existing: b
     from app.models import Suqya
     from app.services import suqya as qsvc, workbook_align as align
     from app.services.renumber import order_numbers
+    from app.services.restore_deleted import ONE_SUQYA
 
     rep = {"added": [], "updated": [], "skipped": []}
     recs = list(db.scalars(select(Suqya).order_by(Suqya.suqya_no)))
@@ -242,6 +243,8 @@ def sync_suqya(db: Session, rows: list[dict], *, actor: User, update_existing: b
     sheet_orders: dict[str, list[dict]] = {}
     for r in rows:
         nums = order_numbers(r.get("shopify_order"))
+        if nums and nums[0] in ONE_SUQYA and set(nums) <= set(ONE_SUQYA[nums[0]]):
+            nums = nums[:1]  # "#1640, #1641" is one سقيا in the system too
         if len(nums) > 1:
             skip(r, "several orders in one cell")
         elif nums:

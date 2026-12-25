@@ -904,7 +904,7 @@ def _linked(db: Session, row: ShopifyOrder):
 
 def _linked_suqya(db: Session, row: ShopifyOrder) -> list[Suqya]:
     ids = db.scalars(select(ShopifyOrderItem.suqya_id).where(ShopifyOrderItem.order_id == row.id, ShopifyOrderItem.suqya_id.is_not(None)))
-    return [db.get(Suqya, i) for i in ids]
+    return [db.get(Suqya, i) for i in dict.fromkeys(ids)]
 
 
 def _mark_paid(db: Session, row: ShopifyOrder) -> None:
@@ -1019,7 +1019,7 @@ def orders_list(db: Session, *, q: str | None = None, status: str | None = None,
                 .outerjoin(Suqya, Suqya.id == ShopifyOrderItem.suqya_id)
                 .where(ShopifyOrderItem.order_id.in_(ids))).all():
             for key, v in (("wells", w), ("sacrifices", sno), ("suqya", qno)):
-                if v:
+                if v and not any(x["no"] == v for x in links[oid][key]):  # several units can be one سقيا
                     links[oid][key].append({"no": v, "line": line_id, "unit": unit})
     mapped = {k.lower() for k in cfg["phone_keys"]}
     out = []

@@ -15,7 +15,8 @@ the upload took the numbers of the deleted ones.
   * سقيا out of place (Hayah, 24 Dec 2026: #1319 stood at 149, between 137 and #1640): the Shopify sync had made a
     second record of an old order. An old order's سقيا numbered after the old ones goes back to its free place; a
     second copy goes last. The سقيا from #1640 on then follow the old ones without a jump.
-Nothing is deleted, except a duplicate سقيا a manager ticks. Safe to run again: when all is in place, nothing changes.
+  * One سقيا for several units (Hayah, 25 Dec 2026: "#1640 all of them 138, do not mention #1641"): see ONE_SUQYA.
+Nothing else is deleted, except a duplicate سقيا a manager ticks. Safe to run again: when all is in place, nothing changes.
 """
 from __future__ import annotations
 
@@ -29,6 +30,9 @@ from app.services.audit import audit
 FROM_ORDER = 1640
 KINDS = {"well": "wells", "sacrifice": "sacrifices", "suqya": "suqya"}
 LINK = {"well": "project_id", "sacrifice": "sacrifice_id", "suqya": "suqya_id"}
+# {order: the orders whose سقيا units together are one سقيا, shown under the first}. #1640 and #1641 are one customer,
+# three minutes apart; the workbook has them as one row, 138 (4000 boxes). The other items of #1641 are not touched.
+ONE_SUQYA = {"1640": ("1640", "1641")}
 WHY = "restored after an upload deleted Shopify orders"
 PHONE = ("customer_phone_e164", "customer_phone_country", "customer_phone_status")
 NOT_COPIED = {"id", "well_id", "sacrifice_no", "version", "is_sample", "merged_into_id", "updated_at", "parent_project_id"}
@@ -178,10 +182,59 @@ def suqya_plan(db: Session, cfg: dict, *, shopify_order: bool = False) -> dict:
             "moves": [(s, target[s.id]) for s in recs if s.id in target]}
 
 
+def _together(db: Session) -> list[tuple[str, list[Suqya], list[ShopifyOrderItem]]]:
+    """[(order, its سقيا records, its Shopify items)] for every ONE_SUQYA group that is not one record yet."""
+    recs = align._records(db, "suqya")
+    keys = align.order_keys(db, "suqya", recs)
+    out = []
+    for main, orders in ONE_SUQYA.items():
+        mine = sorted((s for s in recs if keys[s.id] in orders), key=lambda s: s.suqya_no)
+        items = [i for i, o in db.execute(select(ShopifyOrderItem, ShopifyOrder).join(ShopifyOrder, ShopifyOrder.id == ShopifyOrderItem.order_id)
+                                          .where(ShopifyOrderItem.kind == "suqya", ShopifyOrder.cancelled.is_(False)).order_by(ShopifyOrderItem.id))
+                 if rn.order_key(o.name) in orders]
+        if len(mine) > 1 or (mine and (rn.order_numbers(mine[0].shopify_order) != [main] or any(i.suqya_id != mine[0].id for i in items))):
+            out.append((main, mine, items))
+    return out
+
+
+def _join(db: Session, actor: User | None) -> tuple[list[dict], dict[int, int]]:
+    """Make each group one سقيا: boxes and price of all units, cost and dates from whichever row has them. The record
+    with a sent or saved plaque stays, else the first. The others are deleted; the audit log keeps every row.
+    Returns (report rows, {deleted record id: the one that stays})."""
+    from app.services.audit import snapshot
+    rep, into = [], {}
+    for main, mine, items in _together(db):
+        keep = min(mine, key=lambda s: (s.sent_at is None, s.plaque_saved_at is None, len(rn.order_numbers(s.shopify_order)) > 1, s.suqya_no))
+        rest = [s for s in mine if s is not keep]
+        before = snapshot(keep)
+        if items:
+            ids = [i.suqya_id for i in items]
+            boxes = [db.get(Suqya, i.suqya_id).quantity if i.suqya_id and ids.count(i.suqya_id) == 1 else shopify.suqya_svc.boxes_in(i.title)
+                     for i in items]
+            keep.quantity, keep.sale_price = sum(boxes), sum(i.amount or 0 for i in items)
+        whole = next((s for s in mine if len(rn.order_numbers(s.shopify_order)) > 1), None)
+        for f in ("cost", "received_date", "delivery_date"):
+            v = getattr(whole, f, None) or getattr(keep, f) or next((getattr(s, f) for s in rest if getattr(s, f)), None)
+            setattr(keep, f, v)
+        keep.shopify_order, keep.updated_at = f"#{main}", utcnow()
+        for i in items:
+            i.suqya_id = keep.id
+        db.flush()
+        audit(db, "suqya.joined", "suqya", keep.suqya_no, actor=actor, before={"kept": before, "joined": [snapshot(s) for s in rest]},
+              after=snapshot(keep))
+        for s in rest:
+            into[s.id] = keep.id
+            db.delete(s)
+        db.flush()
+        rep.append({"id": keep.id, "order": f"#{main}", "count": len(mine), "quantity": keep.quantity, "price": float(keep.sale_price or 0),
+                    "plaques_lost": sum(1 for s in rest if s.plaque_saved_at or s.sent_at)})
+    return rep, into
+
+
 def suqya_to_fix(db: Session) -> int:
-    """How many سقيا stand in the wrong place or twice."""
+    """How many سقيا stand in the wrong place, twice, or apart when they belong together."""
     p = suqya_plan(db, shopify.config(db))
-    return len(p["stray"]) + len(p["copies"])
+    return len(p["stray"]) + len(p["copies"]) + sum(len(mine) for _, mine, _ in _together(db))
 
 
 def _relink(db: Session, copies: list[tuple]) -> None:
@@ -251,10 +304,11 @@ def _move_suqya(db: Session, moves: list[tuple], actor: User | None) -> list[int
 
 
 def restore(db: Session, *, actor: User | None, delete_ids: set[int] | None = None) -> dict:
-    """delete_ids: duplicate سقيا the manager ticked. Do it in the caller's transaction. The caller commits (apply) or rolls back (preview)."""
+    """delete_ids: duplicate سقيا the manager ticked. Do it in the caller's transaction.
+    The caller commits (apply) or rolls back (preview)."""
     db.execute(text("select pg_advisory_xact_lock(:k)"), {"k": shopify.LOCK_ID})  # no Shopify order comes in meanwhile
     items = missing_items(db)
-    rep = {"restored": [], "moved": [], "failed": [], "duplicates": [], "deleted": [], "plaque_images_old_number": []}
+    rep = {"restored": [], "moved": [], "failed": [], "duplicates": [], "deleted": [], "joined": [], "plaque_images_old_number": []}
     cfg, copies, wells = shopify.config(db), _copies(db), {}
     if not items and not suqya_to_fix(db) and not _merged_suqya(db):
         return rep
@@ -275,7 +329,8 @@ def restore(db: Session, *, actor: User | None, delete_ids: set[int] | None = No
         kind = KINDS[item.kind]
         first[kind] = min(first.get(kind, int(key)), int(key))
         done.append((kind, getattr(item, LINK[item.kind]), o.name, item.title))
-    back = first.pop("suqya", None) is not None
+    rep["joined"], into = _join(db, actor)
+    back = first.pop("suqya", None) is not None or bool(rep["joined"])
     twice = suqya_plan(db, cfg)["copies"]
     _relink(db, twice)
     rep["deleted"] = _delete_copies(db, delete_ids or set(), twice, actor)
@@ -294,8 +349,12 @@ def restore(db: Session, *, actor: User | None, delete_ids: set[int] | None = No
             old = old_no.get((kind, r.id))
             if old is not None and old != n:
                 rep["moved"].append({"kind": kind, "from": old, "to": n, "order": r.shopify_order})
+    for j in rep["joined"]:
+        j["number"] = db.get(Suqya, j.pop("id")).suqya_no
     for kind, rid, name, title in done:
         model, num, _ = align.KINDS[kind]
+        if kind == "suqya" and rid in into:
+            continue
         r = db.get(model, rid)
         rep["restored"].append({"kind": kind, "number": getattr(r, num), "order": name, "title": title,
                                 "name": getattr(r, "customer_name", None) or getattr(r, "donor_name", None)})

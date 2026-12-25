@@ -1,6 +1,7 @@
 // «سقيا الماء في الحرم» (Hayah, 27 Nov 2026): the list of سقيا orders with HAYAH numbers, a short form for a
 // new one (the next number is filled in), and the plaque editor: live preview, every line editable,
 // Haram background or an uploaded one, PNG download, save to photos and one-tap WhatsApp to the customer.
+import RestoreMissing from "../admin/RestoreMissing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LiveBadge, useShopifyLive } from "../shopifyLive";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -113,6 +114,7 @@ export function SuqyaProjects() {
 function ListAndNew({ standalone }: { standalone?: boolean }) {
   const { t, fmtDate, money } = useI18n();
   const nav = useNavigate();
+  const { can } = useAuth();
   const [data, setData] = useState<{ items: SuqyaOrder[]; next_no: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -145,6 +147,7 @@ function ListAndNew({ standalone }: { standalone?: boolean }) {
     </div>
     {!standalone && <DesignerTabs on="suqya" />}
     <ErrorBox error={error} />
+    {can("super_admin") && <RestoreMissing suqyaOnly onDone={load} />}
     {showNew && <div className="card" style={{ marginBottom: 14 }}>
       <h2 style={{ marginTop: 0 }}>＋ {t("sq_new")}</h2>
       <OrderFields f={f} set={(k, v) => setF((x) => ({ ...x, [k]: v }))} no={no} setNo={setNo} />

@@ -132,11 +132,12 @@ def missing_orders(db: Session = Depends(get_db), _: User = Depends(require_role
 
 
 @router.post("/restore")
-def restore_missing(apply: bool = Form(False), delete_ids: list[int] = Form([]), db: Session = Depends(get_db), user: User = Depends(require_roles(ADMINS))):
+def restore_missing(apply: bool = Form(False), delete_ids: list[int] = Form([]), suqya_only: bool = Form(False),
+                    db: Session = Depends(get_db), user: User = Depends(require_roles(ADMINS))):
     """Bring them back under their numbers and put سقيا in place. delete_ids: duplicate سقيا to delete. Preview first (saves nothing); apply writes a database backup first."""
     from app.services import backup as bk, restore_deleted
     backup = bk.make_backup("before-restore") if apply else None
-    report = restore_deleted.restore(db, actor=user, delete_ids=set(delete_ids))
+    report = restore_deleted.restore(db, actor=user, delete_ids=set(delete_ids), suqya_only=suqya_only)
     if apply:
         db.commit()
     else:

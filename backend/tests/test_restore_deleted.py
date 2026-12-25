@@ -207,3 +207,37 @@ def test_1640_and_1641_are_one_suqya(client, shop, db, tmp_path, monkeypatch):  
     assert [x["no"] for x in links] == [138]
     _water(client, 1715, 99, "500 عبوة")
     assert _suqya(db)[-1] == (144, "#1715")
+
+
+def _live_like(client, db):
+    from app.models import Suqya
+    title = "500 عبوة مياه تُوزَّع على ضيوف الرحمن"
+    _send(client, 1581, [line(15810, title, 99)])
+    db.scalar(select(Suqya)).suqya_no = 149
+    db.commit()
+    for n, qty in ((1640, 6), (1641, 2), (1674, 3), (1675, 1), (1709, 1), (1715, 1)):
+        _send(client, n, [line(n * 10, title, 99, qty=qty)])
+    db.scalar(select(Suqya).where(Suqya.shopify_order == "#1581")).suqya_no = 137
+    db.commit()
+
+
+def test_the_sync_puts_suqya_on_the_listed_numbers_once(client, shop, db, tmp_path, monkeypatch):  # noqa: F811
+    """Hayah, 25 Dec 2026: the change must be on the سقيا section directly, without a button in the settings."""
+    from app.models import Suqya
+    from app.services import backup as bk
+    from app.services.restore_deleted import apply_list
+    monkeypatch.setattr(bk, "backup_dir", lambda: tmp_path)
+    assert apply_list(db) is None                            # a system without these orders is left alone
+    _live_like(client, db)
+    db.add(Suqya(suqya_no=170, donor_name="by hand", shopify_order="#1675", quantity=100))
+    db.commit()
+    lost = _suqya(db)
+    assert apply_list(db) == "does not fit" and _suqya(db) == lost and not list(tmp_path.glob("hayah-*"))  # not the list: nothing changes
+    db.execute(delete(Suqya).where(Suqya.suqya_no == 170))
+    db.commit()
+    assert apply_list(db) == "applied" and list(tmp_path.glob("hayah-*"))
+    want = [(137, "#1581"), (138, "#1640"), (139, "#1674"), (140, "#1674"), (141, "#1674"), (142, "#1675"), (143, "#1709"), (144, "#1715")]
+    assert _suqya(db) == want
+    db.scalar(select(Suqya).where(Suqya.suqya_no == 144)).suqya_no = 200   # a later change by hand stays
+    db.commit()
+    assert apply_list(db) is None and _suqya(db)[-1] == (200, "#1715")

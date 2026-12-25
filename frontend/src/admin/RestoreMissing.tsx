@@ -13,6 +13,7 @@ interface Rep {
   failed: { kind: Kind; order: string; title: string | null }[];
   duplicates: { kind: Kind; id: number; number: number; order: string; same_as: number | null; locked: boolean }[];
   deleted: { kind: Kind; number: number; order: string }[];
+  joined: { number: number; order: string; count: number; quantity: number; price: number; plaques_lost: number }[];
   plaque_images_old_number: { kind: Kind; number: number }[];
 }
 const LABEL: Record<Kind, string> = { wells: "rp_well", sacrifices: "rp_sac", suqya: "rp_suqya" };
@@ -48,6 +49,11 @@ export default function RestoreMissing() {
         {rep.restored.length > 0 && <h4>{t("rs_back")}: {rep.restored.length}</h4>}
         <div className="table-wrap"><table><tbody>{rep.restored.map((r) =>
           <tr key={`${r.kind}-${r.number}`}><td>{t(LABEL[r.kind])} <b className="mono">{r.number}</b></td><td className="mono" dir="ltr">{r.order}</td><td>{r.title || ""}</td><td>{r.name || ""}</td></tr>)}</tbody></table></div>
+        {rep.joined.length > 0 && <>
+          <h4>{t("rs_joined")}</h4>
+          <ul>{rep.joined.map((j) => <li key={j.number}>{t("rp_suqya")} <b className="mono">{j.number}</b> <span className="mono" dir="ltr">({j.order})</span>: {t("rs_joined_row").replace("{c}", String(j.count)).replace("{q}", String(j.quantity)).replace("{p}", String(j.price))}
+            {j.plaques_lost > 0 && <b> {t("rs_joined_plaques").replace("{n}", String(j.plaques_lost))}</b>}</li>)}</ul>
+        </>}
         {rep.moved.length > 0 && <>
           <h4>{t("rs_moved")}: {rep.moved.length}</h4>
           <ul>{rep.moved.map((m) => <li key={`${m.kind}-${m.from}`}>{t(LABEL[m.kind])} <span className="mono" dir="ltr">{m.from} → {m.to}{m.order ? ` (${m.order})` : ""}</span></li>)}</ul>

@@ -178,20 +178,20 @@ def test_upload_creates_ledger_contractors_and_suqya_supplier_balance(system, db
 
 def test_upload_never_deletes_and_suqya_follow_shopify(system, db, tmp_path):
     """Hayah, 24 Dec 2026: never delete projects or change their order; سقيا as on Shopify, not as in the sheet.
-    The live sheet had "#1640, #1641" in one cell: read as order 16401641, it made every newer order deletable."""
+    The live sheet had two orders in one cell ("#1640, #1641"): read as order 16401641, it made every newer order deletable."""
     from app.models import Project, Sacrifice, Suqya
     from app.services import finance as fin, projects as psvc, suqya as qsvc, workbook_replace as wr
     from app.services.workbook_xlsx import read_workbook
     psvc.create_project(db, {"well_id": 1008, "customer_name": "New from Shopify", "shopify_order": "#1700"}, actor=None, source="shopify")
     fin.create_sacrifice(db, {"sacrifice_no": 3100, "donor_name": "New sheep", "shopify_order": "#1701"}, actor=None, source="shopify")
-    for no, order in ((138, "#1640"), (139, "#1640"), (140, "#1641"), (141, "#1674"), (142, "#1709")):
+    for no, order in ((138, "#1650"), (139, "#1650"), (140, "#1651"), (141, "#1674"), (142, "#1709")):
         qsvc.create(db, {"donor_name": f"Shopify {no}", "shopify_order": order}, no=no, actor_label="Shopify")
     db.commit()
 
     _book(tmp_path / "b.xlsx")
     wb = openpyxl.load_workbook(tmp_path / "b.xlsx")
     day = date(2026, 12, 18)
-    for no, name, order in ((138, "Two orders", "#1640, #1641"), (139, "Sheet name", "#1674"), (140, "Cash", None), (143, "Cash", None)):
+    for no, name, order in ((138, "Two orders", "#1650, #1651"), (139, "Sheet name", "#1674"), (140, "Cash", None), (143, "Cash", None)):
         wb["Su Dec "].append([no, day, name, None, None, 500, 69, 99, 30, None, None, None, order, None])
     wb.save(tmp_path / "b.xlsx")
     rep = wr.replace_all(db, read_workbook(tmp_path / "b.xlsx"), actor=system["admin"], file="b.xlsx")

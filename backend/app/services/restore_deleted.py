@@ -303,11 +303,11 @@ def _move_suqya(db: Session, moves: list[tuple], actor: User | None) -> list[int
     return [n for s, _, n in moves if s.plaque_saved_at]
 
 
-def restore(db: Session, *, actor: User | None, delete_ids: set[int] | None = None) -> dict:
-    """delete_ids: duplicate سقيا the manager ticked. Do it in the caller's transaction.
+def restore(db: Session, *, actor: User | None, delete_ids: set[int] | None = None, suqya_only: bool = False) -> dict:
+    """delete_ids: duplicate سقيا the manager ticked. suqya_only: leave wells and sacrifices as they are. Do it in the caller's transaction.
     The caller commits (apply) or rolls back (preview)."""
     db.execute(text("select pg_advisory_xact_lock(:k)"), {"k": shopify.LOCK_ID})  # no Shopify order comes in meanwhile
-    items = missing_items(db)
+    items = [x for x in missing_items(db) if not suqya_only or x[0].kind == "suqya"]
     rep = {"restored": [], "moved": [], "failed": [], "duplicates": [], "deleted": [], "joined": [], "plaque_images_old_number": []}
     cfg, copies, wells = shopify.config(db), _copies(db), {}
     if not items and not suqya_to_fix(db) and not _merged_suqya(db):
@@ -330,7 +330,7 @@ def restore(db: Session, *, actor: User | None, delete_ids: set[int] | None = No
         first[kind] = min(first.get(kind, int(key)), int(key))
         done.append((kind, getattr(item, LINK[item.kind]), o.name, item.title))
     rep["joined"], into = _join(db, actor)
-    back = first.pop("suqya", None) is not None or bool(rep["joined"])
+    back = first.pop("suqya", None) is not None or bool(rep["joined"]) or suqya_only
     twice = suqya_plan(db, cfg)["copies"]
     _relink(db, twice)
     rep["deleted"] = _delete_copies(db, delete_ids or set(), twice, actor)
@@ -365,3 +365,49 @@ def restore(db: Session, *, actor: User | None, delete_ids: set[int] | None = No
     audit(db, "workbook.restored", "workbook", None, actor=actor, after=rep)
     psvc.queue_sheet_sync(db)
     return rep
+
+
+# Hayah's list of 25 Dec 2026; the orders after #1709 follow in Shopify order. Hayah, the same day: "the change must be
+# on the سقيا projects section directly", so the Shopify sync applies it by itself, once.
+LIST = {"1581": [137], "1640": [138], "1674": [139, 140, 141], "1675": [142], "1709": [143]}
+LIST_STATE = "suqya_list_2026_12_25"
+
+
+def _as_listed(db: Session) -> bool:
+    """Exactly the listed numbers, #1641 gone, and the later orders in Shopify order."""
+    recs = sorted(align._records(db, "suqya"), key=lambda s: s.suqya_no)
+    keys = align.order_keys(db, "suqya", recs)
+    got: dict[str, list[int]] = {}
+    for s in recs:
+        if keys[s.id]:
+            got.setdefault(keys[s.id], []).append(s.suqya_no)
+    twice = {s.id for s, _ in suqya_plan(db, shopify.config(db))["copies"]}
+    later = [int(keys[s.id]) for s in recs if keys[s.id] and int(keys[s.id]) > 1709 and s.id not in twice]
+    return "1641" not in got and all(got.get(k) == v for k, v in LIST.items()) and later == sorted(later)
+
+
+def apply_list(db: Session) -> str | None:
+    """Put سقيا on the listed numbers, once. Only when the result is exactly the list: otherwise nothing changes and the
+    card on the سقيا page stays for a manager. A backup is written first. Copies are never deleted here."""
+    from app.services import backup
+    from app.services.settings_store import get_setting, set_setting
+    if get_setting(db, LIST_STATE).get("done"):
+        return None
+    if not db.scalar(select(ShopifyOrder.id).where(ShopifyOrder.name == "#1640")):
+        return None
+    restore(db, actor=None, suqya_only=True)  # try it first
+    fits = _as_listed(db)
+    db.rollback()
+    if not fits:
+        if get_setting(db, LIST_STATE).get("result") != "does not fit":
+            set_setting(db, LIST_STATE, {"done": False, "result": "does not fit"})
+            db.commit()
+        return "does not fit"
+    files = backup.make_backup("before-suqya-list")["files"]
+    restore(db, actor=None, suqya_only=True)
+    if not _as_listed(db):  # something came in between: the next sync tries again
+        db.rollback()
+        return "does not fit"
+    set_setting(db, LIST_STATE, {"done": True, "result": "applied", "at": utcnow().isoformat(), "backup": files})
+    db.commit()
+    return "applied"

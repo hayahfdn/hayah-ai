@@ -76,7 +76,9 @@ is deleted only when a manager ticks it, and never when its plaque was saved or 
 #1640 and #1641 are one سقيا (Hayah, 25 Dec 2026: "#1640 all of them 138, do not mention #1641"), as in the workbook:
 4000 boxes, shown as #1640 (`ONE_SUQYA` in `restore_deleted.py`). The fix joins their rows and keeps every row in the
 audit log. The numbers after it follow the Shopify orders: #1674 = 139 to 141, #1675 = 142, #1709 = 143. The wells and
-sacrifices of #1641 are not touched.
+sacrifices of #1641 are not touched. The Shopify sync applies this list by itself, once (`apply_list`), after a backup,
+and only when the result is exactly the list. Otherwise nothing changes, and the card on the page «مشاريع السُقيا» (super
+admin) shows the preview and the fix. The card there also lists copies, which are deleted only when ticked.
 
 ## Orders and numbers follow the workbook (13 Dec 2026)
 

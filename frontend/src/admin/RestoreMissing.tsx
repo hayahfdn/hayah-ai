@@ -18,7 +18,8 @@ interface Rep {
 }
 const LABEL: Record<Kind, string> = { wells: "rp_well", sacrifices: "rp_sac", suqya: "rp_suqya" };
 
-export default function RestoreMissing() {
+/** suqyaOnly: on the سقيا page. Only سقيا are looked at and changed. */
+export default function RestoreMissing({ suqyaOnly, onDone }: { suqyaOnly?: boolean; onDone?: () => void }) {
   const { t } = useI18n();
   const [missing, setMissing] = useState(0);
   const [suqya, setSuqya] = useState(0);
@@ -26,15 +27,16 @@ export default function RestoreMissing() {
   const [rep, setRep] = useState<Rep | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => { api<{ missing: number; suqya: number }>("/api/admin/import-workbook/missing").then((r) => { setMissing(r.missing); setSuqya(r.suqya); }).catch(() => {}); }, []);
+  useEffect(() => { api<{ missing: number; suqya: number }>("/api/admin/import-workbook/missing").then((r) => { setMissing(suqyaOnly ? 0 : r.missing); setSuqya(r.suqya); }).catch(() => {}); }, []);
   const run = async (apply: boolean) => {
     setBusy(true); setErr(null);
     const form = new FormData();
     form.append("apply", String(apply));
+    if (suqyaOnly) form.append("suqya_only", "true");
     if (apply) del.forEach((id) => form.append("delete_ids", String(id)));
     try {
       setRep(await api<Rep>("/api/admin/import-workbook/restore", { form }));
-      if (apply) { toast(t(missing ? "rs_done" : "rs_sq_done")); dataChanged(); }
+      if (apply) { toast(t(missing ? "rs_done" : "rs_sq_done")); dataChanged(); onDone?.(); }
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
   if (!missing && !suqya) return null;

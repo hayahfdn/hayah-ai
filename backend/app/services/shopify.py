@@ -289,6 +289,13 @@ def sync_now(db: Session, *, full: bool = False, max_pages: int = 20) -> dict:
     except Exception:  # never let this stop the sync itself
         db.rollback()
         log.exception("shopify: splitting imported add-ons failed")
+    try:
+        from app.services.restore_deleted import apply_list
+        if listed := apply_list(db):
+            counts["suqya_list"] = listed
+    except Exception:
+        db.rollback()
+        log.exception("shopify: putting سقيا on the listed numbers failed")
     _state(db, last_sync_at=started.isoformat(), last_sync_result=counts)
     db.commit()
     return counts

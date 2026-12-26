@@ -82,10 +82,14 @@ def test_full_path_to_contractor(client, seeded, mocks):
     assert client.get("/api/plaques/counts", headers=mgr).json()["ready_for_contractor"] == 1
     assert client.get("/api/plaques?group=approved", headers=staff).status_code == 403
     assert [x["id"] for x in client.get("/api/plaques?group=approved", headers=mgr).json()] == [pid]
-    # employees: out of their lists and search, but still open by number; managers see it everywhere
-    assert 7002 not in [p["well_id"] for p in client.get("/api/projects", headers=staff, params={"page_size": 500}).json()["items"]]
-    assert 7002 not in [p["well_id"] for p in client.get("/api/projects", headers=staff, params={"q": "7002"}).json()["items"]]
-    assert 7002 in [p["well_id"] for p in client.get("/api/projects", headers=mgr, params={"page_size": 500}).json()["items"]]
+    # the well never leaves the lists or the search; it is marked as waiting for the contractor (Hayah, 26 Dec 2026)
+    for who in (staff, mgr):
+        for params in ({"page_size": 500}, {"q": "7002"}):
+            items = {p["well_id"]: p for p in client.get("/api/projects", headers=who, params=params).json()["items"]}
+            assert items[7002]["waiting_contractor"] is True
+            assert all(not p["waiting_contractor"] for no, p in items.items() if no != 7002)
+    r = client.patch("/api/projects/7002", headers=staff, json={"city": "Multan"}).json()
+    assert r["waiting_contractor"] is True  # an edit keeps the mark
     p = client.get("/api/projects/7002", headers=staff).json()
     assert p["plaque_status"] == "approved" and p["plaque_media_id"]
     # download one and several
@@ -102,7 +106,8 @@ def test_full_path_to_contractor(client, seeded, mocks):
     assert r["status"] == "sent_to_contractor" and r["contractor"]["id"] == cons[0]["id"] and r["sent_to_contractor_on"] == "2026-11-19"
     assert client.get("/api/plaques/counts", headers=staff).json()["ready_for_contractor"] == 0
     assert client.get("/api/projects/7002", headers=staff).json()["contractor_id"] == cons[0]["id"]
-    # once sent and assigned, the employee sees it again (lists and the contractor's page)
+    # once sent, the mark goes; the well is in the lists and on the contractor's page
+    assert client.get("/api/projects/7002", headers=staff).json()["waiting_contractor"] is False
     assert 7002 in [p["well_id"] for p in client.get("/api/projects", headers=staff, params={"contractor_id": cons[0]["id"]}).json()["items"]]
     assert 7002 in [p["well_id"] for p in client.get("/api/projects", headers=staff, params={"page_size": 500}).json()["items"]]
     # every step is on the order's timeline

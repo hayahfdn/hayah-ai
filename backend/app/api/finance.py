@@ -154,7 +154,9 @@ def deliver(well_id: int, body: DirectDeliveryIn, request: Request, db: Session 
     dsvc.decide(db, dc, approve=True, actor=user, note=body.note or "Confirmed by manager in the sheet", ip=client_ip(request))
     db.commit()
     db.refresh(p)
-    return p
+    out = ProjectOut.model_validate(p)
+    out.waiting_contractor = p.id in psvc.waiting_contractor(db, [p.id])
+    return out
 
 
 # ---------- sacrifices ----------

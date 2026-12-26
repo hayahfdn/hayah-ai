@@ -26,9 +26,10 @@ from app.services.sheets_sync import MASTER_HEADER, project_row
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
 
-def _out(p: Project, user: User) -> ProjectOut:
+def _out(db: Session, p: Project, user: User, waiting: set[int] | None = None) -> ProjectOut:
     """Costs are for managers only; everyone else gets the well without them."""
     o = ProjectOut.model_validate(p)
+    o.waiting_contractor = p.id in (svc.waiting_contractor(db, [p.id]) if waiting is None else waiting)
     return o if user.role in FINANCE_VIEWERS else o.model_copy(update={"cost": None})
 
 
@@ -45,9 +46,9 @@ def list_projects(q: str | None = None, country: str | None = None, construction
                   db: Session = Depends(get_db), user: User = Depends(require_roles(ALL_ROLES))):
     items, total = svc.list_projects(db, q=q, country=country, construction_status=construction_status,
                                      delivery_status=delivery_status, contractor_id=contractor_id, page=page,
-                                     page_size=page_size, sort=sort, contractor_scope=_scope(user), month=month,
-                                     hide_waiting_contractor=user.role == Role.staff and not contractor_id)
-    return ProjectPage(items=[_out(p, user) for p in items], total=total, page=page, page_size=page_size)
+                                     page_size=page_size, sort=sort, contractor_scope=_scope(user), month=month)
+    waiting = svc.waiting_contractor(db, [p.id for p in items])
+    return ProjectPage(items=[_out(db, p, user, waiting) for p in items], total=total, page=page, page_size=page_size)
 
 
 @router.get("/export.csv")
@@ -76,7 +77,7 @@ def create(body: ProjectCreate, request: Request, db: Session = Depends(get_db),
            user: User = Depends(require_roles(PROJECT_CREATORS))):
     p = svc.create_project(db, body.model_dump(), actor=user, ip=client_ip(request))
     db.commit()
-    return _out(p, user)
+    return _out(db, p, user)
 
 
 def _get_visible(db, well_id: int, user: User) -> Project:
@@ -88,7 +89,7 @@ def _get_visible(db, well_id: int, user: User) -> Project:
 
 @router.get("/{well_id}", response_model=ProjectOut)
 def get(well_id: int, db: Session = Depends(get_db), user: User = Depends(require_roles(ALL_ROLES))):
-    return _out(_get_visible(db, well_id, user), user)
+    return _out(db, _get_visible(db, well_id, user), user)
 
 
 @router.patch("/{well_id}", response_model=ProjectOut)
@@ -99,7 +100,7 @@ def update(well_id: int, body: ProjectUpdate, request: Request, db: Session = De
     expected = data.pop("expected_version", None)
     svc.update_project(db, p, data, actor=user, ip=client_ip(request), expected_version=expected)
     db.commit()
-    return _out(p, user)
+    return _out(db, p, user)
 
 
 @router.patch("/{well_id}/number")

@@ -27,7 +27,6 @@ Sacrifices sort by order date (newest first), then the higher number; rows
 without a date go last. Column sorting and filters still work as before.
 
 ## Employee lists
-A well whose plaque is "approved and ready for the contractor" is the manager's step. Employees do not see
-it in their lists, search, counters or the Approved plaques section; managers send it to the contractor.
-Once a contractor is set, the employee sees it again (including the contractor's page). Opening it by
-number still works. Nothing is deleted or changed.
+A well never leaves the lists or the search (Hayah, 26 Dec 2026). When its plaque is approved and not yet sent to
+the contractor, everyone sees it with the mark «بانتظار المقاول». Sending it is still the manager's step: the
+Approved plaques section and its counter are for managers only.

@@ -239,6 +239,7 @@ class ProjectOut(ORM):
     plaque_media_id: int | None = None
     plaque_approved_at: datetime | None = None
     plaque_approved_by: str | None = None
+    waiting_contractor: bool = False  # plaque approved, not yet recorded as sent to the contractor
     version: int
     created_at: datetime
     updated_at: datetime

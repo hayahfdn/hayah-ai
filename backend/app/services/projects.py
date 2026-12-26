@@ -179,17 +179,8 @@ def update_project(db: Session, project: Project, changes: dict, *, actor: User 
 def list_projects(db: Session, *, q: str | None = None, country: str | None = None,
                   construction_status: str | None = None, delivery_status: str | None = None,
                   contractor_id: int | None = None, page: int = 1, page_size: int = 50,
-                  sort: str = "-well_id", contractor_scope: int | None = None, month: str | None = None,
-                  hide_waiting_contractor: bool = False):
+                  sort: str = "-well_id", contractor_scope: int | None = None, month: str | None = None):
     stmt = select(Project).where(Project.merged_into_id.is_(None))
-    if hide_waiting_contractor:
-        # Employees: a well whose plaque is approved and waiting for the contractor is the manager's next step,
-        # so it is left out of their lists and search (still open by number, and on the contractor's page once
-        # a contractor is set). Nothing is hidden from managers and nothing is changed (Hayah, 2026-11-19).
-        from app.models import Plaque, PlaqueStatus
-        waiting = select(Plaque.project_id).where(Plaque.project_id.is_not(None),
-                                                  Plaque.status == PlaqueStatus.approved_for_contractor)
-        stmt = stmt.where(Project.id.not_in(waiting))
     if month:
         from app.services.finance import month_bounds
         a, b = month_bounds(month)
@@ -219,6 +210,16 @@ def list_projects(db: Session, *, q: str | None = None, country: str | None = No
                          Project.well_id.desc() if sort.startswith("-") else Project.well_id.asc())
     items = list(db.scalars(stmt.offset((page - 1) * page_size).limit(page_size)).unique())
     return items, total
+
+
+def waiting_contractor(db: Session, ids: list[int]) -> set[int]:
+    """Of these wells, the ones whose plaque is approved but not yet recorded as sent to the contractor.
+    They stay in everyone's lists with a mark (Hayah, 26 Dec 2026; employees did not see them before)."""
+    from app.models import Plaque, PlaqueStatus
+    if not ids:
+        return set()
+    return set(db.scalars(select(Plaque.project_id).where(Plaque.project_id.in_(ids),
+                                                          Plaque.status == PlaqueStatus.approved_for_contractor)))
 
 
 def request_merge(db: Session, source: Project, target: Project, reason: str, actor: User) -> ReviewCase:

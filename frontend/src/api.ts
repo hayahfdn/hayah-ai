@@ -53,7 +53,7 @@ export interface Project {
   delivery_status: string; delivery_date: string | null; delivery_estimated?: boolean; raw_media_folder_url: string | null; final_video_link: string | null;
   video_status: string; maintenance_status: string; last_maintenance_date: string | null; next_maintenance_date: string | null;
   notes: string | null; merged_into_id: number | null; is_sample: boolean; version: number; updated_at: string; created_at: string;
-  plaque_status?: "draft" | "approved" | null; plaque_media_id?: number | null; plaque_approved_at?: string | null; plaque_approved_by?: string | null;
+  plaque_status?: "draft" | "approved" | null; waiting_contractor?: boolean; plaque_media_id?: number | null; plaque_approved_at?: string | null; plaque_approved_by?: string | null;
 }
 export interface NavContractor { id: number; code: string; name: string; country: string; color: string | null; kind?: string; }
 export interface NavData {

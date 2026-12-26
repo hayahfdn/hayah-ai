@@ -78,7 +78,7 @@ export default function WellsGrid({ month, contractorId, height, title }: { mont
         cellClass: "well-no cell-link", valueFormatter: (p) => (p.node?.isRowPinned() ? t("total_row") : String(p.value ?? "")),
         cellRenderer: (p: any) => (p.node.isRowPinned() || !p.data ? p.valueFormatted : <span className="no-cell">{p.value}<NumberEditButton kind="project" current={p.value} onDone={() => dataChanged()} /><OpenIcon no={p.value} /><ShopifyNo order={p.data.shopify_order} /></span>),
         cellClassRules: { "id-done": (p) => p.data?.delivery_status === "delivered", "id-wait": (p) => p.data?.delivery_status === "pending" } }),
-      { colId: "plaque", headerName: t("plaque"), width: 118, editable: false, sortable: false,
+      { colId: "plaque", headerName: t("plaque"), width: 160, editable: false, sortable: false,
         filter: false, cellClass: "plaque-cell",
         cellRenderer: (p: any) => (p.node.isRowPinned() || !p.data ? null : <PlaqueBadge p={p.data} compact />) },
       col("order_date", dateCol),

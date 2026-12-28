@@ -37,7 +37,7 @@ Code: `frontend/src/plaque/render.ts` (drawing and export), `frontend/src/plaque
   عميق `deep` (Hayah's own picture), شمسي `solar`, in `frontend/public/wells/`. Older saved plaques and certificates that used a
   removed picture (`hand_tank`, `one_tank_wall`, `two_tanks_wall`, `two_tanks_taps`, simple drawn `pump`, `well`) open with the nearest
   of the four (`normIcon`). Icon can sit left or right; an uploaded picture or no icon are still possible.
-- **Ceramic** (Hayah, 22 Dec 2026): each well picture has a `<key>_ceramic` version with tiles in the logo's blue and yellow. A well
+- **Ceramic** (Hayah, 22 Dec 2026): each well picture has a `<key>_ceramic` version with blue and white tiles (blue and yellow until 28 Dec 2026). A well
   whose add-ons include سيراميك gets it automatically (`syncCeramic`), also on drafts saved before; removing the add-on brings the plain
   picture back. A picture picked by hand (`icon_manual`) and a plaque already approved are never changed. The «سيراميك» tick beside the
   icons switches it by hand.

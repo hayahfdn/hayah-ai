@@ -174,9 +174,11 @@ export function normIcon<T extends string>(icon: T | null | undefined): IconKey 
   const k = (icon || "") as string;
   return (LEGACY_ICON[k] || k) as IconKey | T;
 }
-// Hayah (22 Dec 2026): a well with the ceramic add-on (سيراميك) shows the same picture with tiles in the logo's blue and yellow.
+// Hayah (22 Dec 2026): a well with the ceramic add-on (سيراميك) shows the same picture with tiles; blue and white since 28 Dec 2026.
 /** Same words as ADDON_WORDS["سيراميك"] in backend/app/services/addons.py. */
 export const hasCeramic = (extras: string | null | undefined) => /سيراميك|ceramic|tile/i.test(extras || "");
+/** The picture's address. The number changes with the drawing, so no browser keeps showing the old one. */
+export const wellIconSrc = (icon: string) => `/wells/${icon}.png${isCeramicIcon(icon) ? "?v=2" : ""}`;
 export const isCeramicIcon = (icon: string | null | undefined) => !!icon && icon.endsWith("_ceramic");
 const isWellIcon = (icon: string) => WELL_ICONS.some((w) => w.key === icon.replace(/_ceramic$/, ""));
 /** The ceramic or the plain picture of the same well; an uploaded picture or no picture stays as it is. */
@@ -559,7 +561,7 @@ export async function loadAssets(d: Design): Promise<Assets> {
   let iconSrc: string | undefined;
   if (d.template === "hayah_square") {
     const ic = normIcon(d.icon);
-    iconSrc = ic === "custom" ? d.icon_custom : ic === "none" ? undefined : `/wells/${ic}.png`;
+    iconSrc = ic === "custom" ? d.icon_custom : ic === "none" ? undefined : wellIconSrc(ic);
   }
   const imgSrc = d.image?.ref ? await imageSrc(d.image.ref) : null;
   const [logo, flag, icon, image, ...more] = await Promise.all([

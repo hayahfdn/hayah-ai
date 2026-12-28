@@ -9,7 +9,7 @@ import { PlaqueViewer } from "./PlaqueBadge";
 import {
   ANIMALS, applyOccasion, ARAB_FLAG_END, defaultDesign, defaultSacrificeDesign, Design, drawPlaque, DuaKind, duaText,
   exportPdf, exportPng, fileToSmallDataUrl, flagArabic, FLAGS, GRIDS, IconKey, isCeramicIcon, loadAssets, normIcon, MAIN_FLAG_COUNT, Occasion,
-  OCCASIONS, SACRIFICE_DUA_KINDS, SacrificeDesign, sizeLabel, SIZES, SizeKey, WELL_DUA_KINDS, WELL_ICONS, WELL_TYPES, WellDesign, withCeramic,
+  OCCASIONS, SACRIFICE_DUA_KINDS, SacrificeDesign, sizeLabel, SIZES, SizeKey, WELL_DUA_KINDS, WELL_ICONS, WELL_TYPES, WellDesign, wellIconSrc, withCeramic,
   DUAS, Align, textStyle, Assets, imageBox, imageLibrary, LibraryImage, allFlags, MAX_EXTRA_FLAGS,
   anonLine, isAnonName, normDesign, normDuaKind, SHORT_DUAS,
 } from "./render";
@@ -528,7 +528,7 @@ function WellIcons({ d, set, upload, L }: { d: WellDesign; set: (k: string, v: a
         {WELL_ICONS.map((w) => {
           const k = withCeramic<IconKey>(w.key, tiles);
           return <button type="button" key={w.key} className={icon === k ? "on" : ""} onClick={() => choose(k)} title={L(w)}>
-            <img src={`/wells/${k}.png`} alt="" /><span>{L(w)}</span>
+            <img src={wellIconSrc(k)} alt="" /><span>{L(w)}</span>
           </button>; })}
         {d.icon_custom && <button type="button" className={icon === "custom" ? "on" : ""} onClick={() => choose("custom")}><img src={d.icon_custom} alt="" /><span>{t("pl_uploaded")}</span></button>}
         <button type="button" className={icon === "none" ? "on" : ""} onClick={() => choose("none")}><span>{t("pl_none")}</span></button>

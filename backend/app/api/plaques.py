@@ -285,7 +285,8 @@ def order_summary(kind: str, number: int, db: Session = Depends(get_db), _: User
         if not s:
             raise HTTPException(404, f"No suqya number {number}")
         return {"kind": kind, "number": s.suqya_no, "main": f"{s.quantity} عبوة" if s.quantity else None,  # quantity only (Hayah)
-                "extras": None, "country": "السعودية (مكة المكرمة)", "sale_price": money(s.sale_price),
+                "extras": None, "country": None,  # always Mecca, so no location (Hayah, 31 Dec 2026)
+                "sale_price": money(s.sale_price),
                 "currency": s.currency or "USD", "sales_source": _src(s, send_source(s.sales_source)), "shopify_order": s.shopify_order,
                 "phone": phone(s.customer_phone_e164) or s.customer_phone}
     rec = _order(db, kind, number)

@@ -59,3 +59,63 @@ def test_admin_creates_user_and_revokes_sessions(client, admin):
 
 def test_password_hash_never_returned(client, admin):
     assert "password_hash" not in client.get("/api/users", headers=admin).text
+
+
+def test_one_sign_in_keeps_the_device_signed_in(client, seeded):
+    login(client, "viewer@hayah.local")
+    # Opening the system again: no token in the page, only the cookie.
+    r = client.post("/api/auth/session")
+    assert r.status_code == 200 and r.json()["user"]["email"] == "viewer@hayah.local"
+    cookie = r.headers["set-cookie"]  # renewed on every opening
+    assert "HttpOnly" in cookie and "SameSite=strict" in cookie and f"Max-Age={400 * 86400}" in cookie
+    assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {r.json()['access_token']}"}).status_code == 200
+    # The cookie alone opens nothing else, so another site cannot act with it.
+    assert client.get("/api/auth/me").status_code == 401
+
+
+def test_still_signed_in_after_a_year_unused(client, seeded, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app import security
+
+    class LastYear(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(timezone.utc) - timedelta(days=365)
+    monkeypatch.setattr(security, "datetime", LastYear)
+    login(client, "viewer@hayah.local")
+    monkeypatch.undo()
+    assert client.post("/api/auth/session").status_code == 200
+
+
+def test_sign_out_ends_the_device_session(client, seeded):
+    login(client, "viewer@hayah.local")
+    assert client.post("/api/auth/logout").status_code == 204
+    assert client.post("/api/auth/session").status_code == 401
+
+
+def test_disabling_a_user_ends_the_session_but_a_new_role_does_not(client, seeded):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    admin = login(TestClient(app), "admin@hayah.local")
+    h = login(client, "viewer@hayah.local")
+    uid = client.get("/api/auth/me", headers=h).json()["id"]
+    client.patch(f"/api/users/{uid}", headers=admin, json={"role": "maintenance"})
+    assert client.get("/api/auth/me", headers=h).json()["role"] == "maintenance"
+    client.patch(f"/api/users/{uid}", headers=admin, json={"is_active": False})
+    assert client.get("/api/auth/me", headers=h).status_code == 401
+    assert client.post("/api/auth/session").status_code == 401
+    client.patch(f"/api/users/{uid}", headers=admin, json={"is_active": True})
+    assert client.post("/api/auth/session").status_code == 401  # the old session stays dead
+
+
+def test_changing_own_password_keeps_only_this_device(client, seeded):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    other = TestClient(app)
+    login(other, "viewer@hayah.local")
+    h = login(client, "viewer@hayah.local")
+    r = client.post("/api/auth/change-password", headers=h,
+                    json={"current_password": "Demo-Pass-2026", "new_password": "Other-Pass-2027"})
+    assert r.status_code == 200
+    assert client.post("/api/auth/session").status_code == 200
+    assert other.post("/api/auth/session").status_code == 401

@@ -1,11 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_db
-from app.deps import ADMINS, client_ip, get_current_user, require_roles
+from app.deps import ADMINS, client_ip, get_current_user, require_roles, user_from_token
 from app.models import User, utcnow
 from app.schemas import LoginIn, PasswordChange, TokenOut, UserCreate, UserOut, UserUpdate
 from app.security import (
@@ -17,9 +17,21 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 users = APIRouter(prefix="/api/users", tags=["users"])
 _DUMMY_HASH = hash_password("timing-equaliser-Aa1")
 
+# The cookie that keeps a device signed in. Page scripts cannot read it, and it is only ever used by
+# POST /session; every other request still needs the bearer token, so other sites cannot act with it.
+SESSION_COOKIE = "hayah_session"
+_COOKIE = {"key": SESSION_COOKIE, "path": "/api/auth", "httponly": True, "samesite": "strict"}
+
+
+def _start_session(response: Response, user: User) -> TokenOut:
+    s = get_settings()
+    token = create_access_token(user.id, user.role.value, user.token_version)
+    response.set_cookie(value=token, max_age=s.session_days * 86400, secure=s.env == "production", **_COOKIE)
+    return TokenOut(access_token=token, user=UserOut.model_validate(user))
+
 
 @router.post("/login", response_model=TokenOut)
-def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
+def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
     ip = client_ip(request) or "?"
     limit = get_settings().login_rate_limit_per_minute
     if not login_limiter.allow(f"ip:{ip}", limit) or not login_limiter.allow(f"user:{body.email.lower()}", limit):
@@ -33,8 +45,21 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     user.last_login_at = utcnow()
     audit(db, "auth.login", "user", user.id, actor=user, ip=ip)
     db.commit()
-    return TokenOut(access_token=create_access_token(user.id, user.role.value, user.token_version),
-                    user=UserOut.model_validate(user))
+    return _start_session(response, user)
+
+
+@router.post("/session", response_model=TokenOut)
+def resume_session(response: Response, hayah_session: str | None = Cookie(None), db: Session = Depends(get_db)):
+    """Opening the system again on a device that already signed in: no password, and the cookie is renewed."""
+    if not hayah_session:
+        raise HTTPException(401, "Not authenticated")
+    return _start_session(response, user_from_token(hayah_session, db))
+
+
+@router.post("/logout", status_code=204)
+def logout(response: Response):
+    """Sign out this device only (see /logout-all for every device)."""
+    response.delete_cookie(secure=get_settings().env == "production", **_COOKIE)
 
 
 @router.get("/me", response_model=UserOut)
@@ -67,8 +92,8 @@ def logout_all(user: User = Depends(get_current_user), db: Session = Depends(get
     db.commit()
 
 
-@router.post("/change-password", status_code=204)
-def change_password(body: PasswordChange, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+@router.post("/change-password", response_model=TokenOut)
+def change_password(body: PasswordChange, response: Response, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if not verify_password(body.current_password, user.password_hash):
         raise HTTPException(400, "Current password is wrong")
     try:
@@ -79,6 +104,7 @@ def change_password(body: PasswordChange, user: User = Depends(get_current_user)
     user.token_version += 1
     audit(db, "auth.password_changed", "user", user.id, actor=user)
     db.commit()
+    return _start_session(response, user)  # this device stays signed in, the others must sign in again
 
 
 @users.get("", response_model=list[UserOut])
@@ -122,8 +148,8 @@ def update_user(user_id: int, body: UserUpdate, request: Request, db: Session = 
         raise HTTPException(422, "You cannot remove your own admin access")
     for k, v in data.items():
         setattr(u, k, v)
-    if "role" in data or data.get("is_active") is False:
-        u.token_version += 1  # force re-login with new permissions
+    if data.get("is_active") is False:
+        u.token_version += 1  # ends every session. A new role needs no new sign-in: it is read on every request.
     audit(db, "user.update", "user", u.id, actor=admin, before=before, after=snapshot(u), ip=client_ip(request))
     db.commit()
     return u

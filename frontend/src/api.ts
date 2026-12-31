@@ -1,10 +1,42 @@
-// Thin API client. The token lives in sessionStorage (cleared when the tab closes);
-// no API keys or secrets ever reach the browser.
-const TOKEN_KEY = "hayah.token";
+// Thin API client. The token lives only in memory. What keeps a device signed in is an HttpOnly cookie
+// that scripts cannot read: resumeSession() trades it for a token. No API keys or secrets reach the browser.
+let token: string | null = null;
+export const getToken = () => token;
+export const setToken = (t: string | null) => { token = t; };
 
-export function getToken() { try { return sessionStorage.getItem(TOKEN_KEY); } catch { return null; } }
-export function setToken(t: string | null) {
-  try { t ? sessionStorage.setItem(TOKEN_KEY, t) : sessionStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ }
+// Set by "Sign out". It signs out the other open tabs too, and keeps this device signed out
+// even if the server could not be reached to delete the cookie.
+export const SIGNED_OUT_KEY = "hayah.signedout";
+const signedOut = () => { try { return localStorage.getItem(SIGNED_OUT_KEY) !== null; } catch { return false; } };
+
+export function startSession(r: { access_token: string }) {
+  token = r.access_token;
+  try { localStorage.removeItem(SIGNED_OUT_KEY); } catch { /* storage blocked */ }
+}
+export function endSession() {
+  token = null;
+  try { localStorage.setItem(SIGNED_OUT_KEY, "1"); } catch { /* storage blocked */ }
+  fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+}
+
+/** "in": signed in. "out": the server says a sign-in is needed. "offline": no answer (e.g. during an update), try again. */
+export type Resume = "in" | "out" | "offline";
+let resuming: Promise<Resume> | null = null;
+export function resumeSession(): Promise<Resume> {
+  return (resuming ??= resume().finally(() => { resuming = null; }));
+}
+async function resume(): Promise<Resume> {
+  if (signedOut()) { fetch("/api/auth/logout", { method: "POST" }).catch(() => {}); return "out"; }
+  try {
+    const res = await fetch("/api/auth/session", { method: "POST" });
+    if (res.status === 401) return "out";
+    if (!res.ok) return "offline";
+    const r = await res.json() as { access_token: string; user: User };
+    if (signedOut()) return "out";
+    token = r.access_token;
+    window.dispatchEvent(new CustomEvent("hayah:user", { detail: r.user }));
+    return "in";
+  } catch { return "offline"; }
 }
 
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
@@ -13,13 +45,19 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   const url = new URL(path, window.location.origin);
   Object.entries(opts.query || {}).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, String(v)); });
   const headers: Record<string, string> = {};
-  const token = getToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
   let body: BodyInit | undefined;
   if (opts.form) body = opts.form;
   else if (opts.body !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(opts.body); }
-  const res = await fetch(url.toString().replace(window.location.origin, ""), { method: opts.method || (body ? "POST" : "GET"), headers, body });
-  if (res.status === 401 && path !== "/api/auth/login") { setToken(null); window.dispatchEvent(new Event("hayah:logout")); }
+  const send = () => {
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return fetch(url.toString().replace(window.location.origin, ""), { method: opts.method || (body ? "POST" : "GET"), headers, body });
+  };
+  let res = await send();
+  if (res.status === 401 && path !== "/api/auth/login") {
+    const state = await resumeSession();
+    if (state === "in") res = await send();
+    else if (state === "out") { token = null; window.dispatchEvent(new Event("hayah:logout")); }
+  }
   if (!res.ok) {
     let msg = res.statusText;
     try { const j = await res.json(); msg = typeof j.detail === "string" ? j.detail : (j.detail || []).map((d: any) => `${(d.loc || []).slice(-1)[0]}: ${d.msg}`).join("; "); } catch { /* ignore */ }

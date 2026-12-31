@@ -66,6 +66,7 @@ second copy. No Well ID → `Unassigned Media/` + review case.
 ## Security
 
 bcrypt passwords (10+ chars, upper + digit), JWT sessions revocable per user,
+one sign-in per device kept by an HttpOnly cookie until sign-out or disabling (400 days, renewed on every opening),
 role checks on every endpoint (5 roles; contractors see only their projects),
 login rate limiting (app + nginx), input validation, file type sniffing, size
 limits, security headers + CSP, HMAC-verified webhooks, secrets only in env or

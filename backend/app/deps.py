@@ -26,8 +26,13 @@ def get_current_user(creds: HTTPAuthorizationCredentials | None = Depends(bearer
                      db: Session = Depends(get_db)) -> User:
     if not creds:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
+    return user_from_token(creds.credentials, db)
+
+
+def user_from_token(token: str, db: Session) -> User:
+    """Checked against the database on every request, so disabling a user ends their access at once."""
     try:
-        payload = decode_access_token(creds.credentials)
+        payload = decode_access_token(token)
     except Exception:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
     user = db.get(User, int(payload["sub"]))

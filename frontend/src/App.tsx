@@ -1,6 +1,6 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { api, getToken, setToken, User } from "./api";
+import { api, endSession, resumeSession, setToken, SIGNED_OUT_KEY, startSession, User } from "./api";
 import { useI18n } from "./i18n";
 import { ErrorBox, Field } from "./ui";
 import ChangePassword from "./admin/ChangePassword";
@@ -59,7 +59,7 @@ function Login({ onLogin }: { onLogin: (u: User) => void }) {
     e.preventDefault(); setBusy(true); setError(null);
     try {
       const r = await api<{ access_token: string; user: User }>("/api/auth/login", { body: { email, password } });
-      setToken(r.access_token); onLogin(r.user);
+      startSession(r); onLogin(r.user);
     } catch (err: any) { setError(err.message || t("login_failed")); } finally { setBusy(false); }
   };
   return (
@@ -145,25 +145,40 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checked, setChecked] = useState(false);
   const [counts, setCounts] = useState<Record<string, number>>({});
-  const { setLang } = useI18n();
+  const [offline, setOffline] = useState(false);
+  const { t, setLang } = useI18n();
   const [ops, setOps] = useState<Ops>({});
   // Plaque counts are small and change often: re-read every 10 s while the tab is open (no websockets on the small server).
   const refreshOps = () => { api<Ops>("/api/ops/counts").then(setOps).catch(() => {}); };
   const refreshCounts = () => { api("/api/dashboard").then((d) => setCounts(d.kpis)).catch(() => {}); refreshOps(); };
   useEffect(() => {
-    if (!getToken()) { setChecked(true); return; }
-    api<User>("/api/auth/me").then(setUser).catch(() => setToken(null)).finally(() => setChecked(true));
+    const onUser = (e: Event) => setUser((e as CustomEvent<User>).detail);
+    const onLogout = () => setUser(null);
+    // Another tab signed out (key set) or signed in (key removed): follow it.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== SIGNED_OUT_KEY) return;
+      if (e.newValue !== null) { setToken(null); setUser(null); } else resumeSession();
+    };
+    window.addEventListener("hayah:user", onUser); window.addEventListener("hayah:logout", onLogout); window.addEventListener("storage", onStorage);
+    // Only the server's "no" shows the sign-in page. While it cannot answer (an update, weak internet) keep trying.
+    let timer = 0, stopped = false;
+    const start = async () => {
+      const state = await resumeSession();
+      if (stopped) return;
+      if (state === "offline") { setOffline(true); timer = window.setTimeout(start, 3000); } else { setOffline(false); setChecked(true); }
+    };
+    start();
+    return () => { stopped = true; window.clearTimeout(timer); window.removeEventListener("hayah:user", onUser); window.removeEventListener("hayah:logout", onLogout); window.removeEventListener("storage", onStorage); };
   }, []);
-  useEffect(() => { const h = () => setUser(null); window.addEventListener("hayah:logout", h); return () => window.removeEventListener("hayah:logout", h); }, []);
   useEffect(() => { if (user) refreshCounts(); }, [user]);
   useEffect(() => {
     if (!user) return;
     const id = window.setInterval(() => { if (document.visibilityState === "visible") refreshOps(); }, 10000);
     return () => window.clearInterval(id);
   }, [user]);
-  if (!checked) return null;
+  if (!checked) return offline ? <div className="login-wrap"><p className="muted" role="status">{t("reconnecting")}</p></div> : null;
   if (!user) return <Login onLogin={(u) => { setUser(u); setLang(u.preferred_lang); }} />;
-  const ctx: AuthCtx = { user, can: (...r) => r.includes(user.role), logout: () => { setToken(null); setUser(null); }, counts: { ...counts, ...(ops.plaques ? { pl_confirm: ops.plaques.needs_confirmation, pl_ready: ops.plaques.ready_for_contractor } : {}),
+  const ctx: AuthCtx = { user, can: (...r) => r.includes(user.role), logout: () => { endSession(); setUser(null); }, counts: { ...counts, ...(ops.plaques ? { pl_confirm: ops.plaques.needs_confirmation, pl_ready: ops.plaques.ready_for_contractor } : {}),
     ...(ops.videos ? { vid_ready: ops.videos.ready_for_delivery + ops.videos.uploaded } : {}),
     ...(ops.whatsapp ? { wa_unread: ops.whatsapp.unread_chats || 0 } : {}),
     ...(ops.team ? { tasks_mine: ops.team.mine || 0 } : {}) }, refreshCounts, ops };

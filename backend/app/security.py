@@ -34,7 +34,7 @@ def create_access_token(user_id: int, role: str, token_version: int) -> str:
     s = get_settings()
     now = datetime.now(timezone.utc)
     payload = {"sub": str(user_id), "role": role, "tv": token_version,
-               "iat": now, "exp": now + timedelta(minutes=s.access_token_minutes)}
+               "iat": now, "exp": now + timedelta(days=s.session_days)}
     return jwt.encode(payload, s.jwt_secret, algorithm=s.jwt_algorithm)
 
 

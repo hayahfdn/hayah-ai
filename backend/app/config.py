@@ -17,7 +17,9 @@ class Settings(BaseSettings):
     # Auth
     jwt_secret: str = "change-me-in-production"
     jwt_algorithm: str = "HS256"
-    access_token_minutes: int = 60 * 12
+    # One sign-in per device lasts until sign-out or until the user is disabled (Hayah, 31 Dec 2026).
+    # 400 days is the longest browsers keep a cookie; it starts again every time the system is opened.
+    session_days: int = 400
     login_rate_limit_per_minute: int = 10
     cors_origins: str = "http://localhost:5173,http://localhost:8080"
 

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api } from "../api";
+import { api, startSession } from "../api";
 import { useI18n } from "../i18n";
 import { ErrorBox, Field, Modal, toast } from "../ui";
 
@@ -12,7 +12,7 @@ export default function ChangePassword({ onClose }: { onClose: () => void }) {
   const save = async () => {
     if (next !== again) { setErr(t("pw_mismatch")); return; }
     try {
-      await api("/api/auth/change-password", { body: { current_password: cur, new_password: next } });
+      startSession(await api("/api/auth/change-password", { body: { current_password: cur, new_password: next } }));
       toast(t("pw_changed")); onClose();
     } catch (e: any) { setErr(e.message); }
   };

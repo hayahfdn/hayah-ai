@@ -47,7 +47,7 @@ def test_summary_for_wells_sacrifices_and_suqya(client, seeded, mocks):
     assert r.status_code == 201, r.text
     no = r.json()["suqya_no"]
     s = client.get(f"/api/plaques/summary/suqya/{no}", headers=staff).json()
-    assert s["main"] == "200 عبوة" and s["sale_price"] == "50.00"
+    assert s["main"] == "200 عبوة" and s["sale_price"] == "50.00" and s["country"] is None  # no location: always Mecca
     assert client.get("/api/plaques/summary/well/999999", headers=staff).status_code == 404
 
 

@@ -46,7 +46,7 @@ export function detailsText(s: Summary, country: string): string {
 
 /** Hayah (20 Dec 2026): the country is always there, read from the flag(s) on the plaque; the order's country only if the plaque has none. */
 function countryOf(kind: OrderKind, s: Summary, flags: string[]): string {
-  if (kind === "suqya") return s.country || "";
+  if (kind === "suqya") return "";  // always Mecca, so no location (Hayah, 31 Dec 2026)
   return flags.map(flagArabic).filter(Boolean).join(" و ") || flagArabic(flagFor(s.country)) || s.country || "";
 }
 

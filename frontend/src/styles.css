@@ -295,12 +295,14 @@ td.row-head { white-space: nowrap; }
 .bottom-bar { display: none; }
 @media (max-width: 860px) {
   .side-scrim { display: block; position: fixed; inset: 0; background: rgba(10, 25, 24, .45); z-index: 29; }
-  .bottom-bar { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; inset-inline: 0; inset-block-end: 0; z-index: 26;
+  .bottom-bar { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); position: fixed; inset-inline: 0; inset-block-end: 0; z-index: 26;
     background: #fff; border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -4px 14px rgba(0,0,0,.06); }
   .bottom-bar a, .bottom-bar button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-height: 58px;
     border: 0; border-radius: 0; background: none; color: var(--ink-3); font-size: 11.5px; font-weight: 600; padding: 4px 2px; text-decoration: none; }
   .bottom-bar i { font-style: normal; font-size: 19px; line-height: 1.1; }
   .bottom-bar a.active { color: var(--brand); }
+  .bottom-bar span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  [dir="ltr"] .bottom-bar a, [dir="ltr"] .bottom-bar button { font-size: 10px; padding-inline: 0; }
   .prompt-fab { inset-block-end: calc(70px + env(safe-area-inset-bottom)); }
   .toast { inset-block-end: calc(76px + env(safe-area-inset-bottom)); inset-inline: 12px; text-align: center; }
 }

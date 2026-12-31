@@ -168,6 +168,10 @@ export function BottomBar({ onMenu }: { onMenu: () => void }) {
       {can(...EDITORS)
         ? <NavLink to={L.sac(cur)} className={on(manager ? "/book/sac" : "/sacrifices")}><i aria-hidden="true"><I.Sheep size={21} /></i><span>{t("nav_sacrifices")}</span></NavLink>
         : <NavLink to="/projects"><i aria-hidden="true"><I.FolderKanban size={21} /></i><span>{t("nav_projects")}</span></NavLink>}
+      {can(...EDITORS) && <>
+        <NavLink to="/suqya" className={on("/suqya") || on("/plaque/suqya")}><i aria-hidden="true"><I.GlassWater size={21} /></i><span>{t("nav_suqya_short")}</span></NavLink>
+        <NavLink to="/plaque/certificate"><i aria-hidden="true"><I.Award size={21} /></i><span>{t("nav_certificates")}</span></NavLink>
+      </>}
       {can(...EDITORS)
         ? <NavLink to="/tasks"><i aria-hidden="true"><I.ListTodo size={21} /></i><span>{t("nav_tasks")}</span>{counts.tasks_mine ? <b className="dot-count">{counts.tasks_mine}</b> : null}</NavLink>
         : <NavLink to="/reports"><i aria-hidden="true"><I.ChartColumn size={21} /></i><span>{t("nav_reports")}</span></NavLink>}

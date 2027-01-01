@@ -50,6 +50,7 @@ export default function SacrificesGrid({ month, contractorId, height, title }: {
         filter: "agNumberColumnFilter", valueFormatter: (p) => (p.node?.isRowPinned() ? t("total_row") : String(p.value ?? "")) }),
       { colId: "plaque", headerName: t("plaque"), pinned: lang === "ar" ? "right" : "left", width: 96, editable: false, sortable: false, filter: false,
         cellRenderer: (p: any) => (p.node.isRowPinned() || !p.data ? null
+          : p.data.cancelled ? <span className="badge bad">{t("st_cancelled")}</span>
           : <Link className="plaque-chip new" to={`/plaque/sacrifice/${p.data.sacrifice_no}`} onDoubleClick={(e) => e.stopPropagation()}>＋ {t("plaque")}</Link>) },
       col("order_date", { ...dateCol, sort: "desc", sortIndex: 0 }), col("donor_name", { width: 190, cellClass: "strong",
         // WhatsApp icon beside the name opens the customer's chat in the app (Hayah, 4 Dec 2026); double-click still edits
@@ -63,7 +64,7 @@ export default function SacrificesGrid({ month, contractorId, height, title }: {
       col("animal_type", { width: 110, cellEditor: "agSelectCellEditor", cellEditorParams: { values: ["", ...(lists.data?.animal_types || [])] } }),
       ...(manager ? [moneyCol<Sacrifice>("cost", t("cost"), true, money)] : []), moneyCol<Sacrifice>("sale_price", t("sale_price"), true, money),
       ...(manager ? [{ colId: "profit", headerName: t("profit"), editable: false, width: 100, cellClass: "num locked",
-        valueGetter: (p: any) => (p.data?.sale_price == null && p.data?.cost == null ? null : n(p.data?.sale_price) - n(p.data?.cost)),
+        valueGetter: (p: any) => (p.data?.sale_price == null && p.data?.cost == null ? null : (p.data?.cancelled ? 0 : n(p.data?.sale_price)) - n(p.data?.cost)),
         valueFormatter: (p: any) => money(p.value) } as ColDef<Sacrifice>] : []),
       more(col("payment_method", { width: 120 })), col("extras", { headerName: t("addons"), width: 130, tooltipValueGetter: (p) => p.value || null }),
       more({ colId: "parent_well_id", headerName: t("parent_well"), editable: false, width: 110, valueGetter: (p) => p.data?.parent_well_id ?? null,
@@ -72,12 +73,13 @@ export default function SacrificesGrid({ month, contractorId, height, title }: {
         cellEditor: "agSelectCellEditor", cellEditorParams: { values: ["", ...(lists.data?.sales_sources || [])] } })),
       col("shopify_order", { headerName: t("order_no"), width: 110, cellRenderer: (p: any) => (p.node.isRowPinned() || !p.data ? null : <OrderChip order={p.value} />) }), col("intention", { width: 130 }),
       col("dedication", { width: 200, cellEditor: "agLargeTextCellEditor", cellEditorPopup: true }),
+      more(col("cancelled", { headerName: t("st_cancelled"), width: 90, cellDataType: "boolean", cellRenderer: (p: any) => (p.node.isRowPinned() ? null : p.value ? "✓" : ""), cellEditor: "agCheckboxCellEditor" })),
       more(col("notes", { width: 220, cellEditor: "agLargeTextCellEditor", cellEditorPopup: true })),
     ];
   }, [t, lang, contractors.data, codeById, lists.data, money, manager, full]);
 
-  const totals = useMemo(() => [{ id: -1, donor_name: `${rows.length} ${t("sacrifices")}`,
-    cost: manager ? String(sum(rows, (r) => r.cost)) : null, sale_price: String(sum(rows, (r) => r.sale_price)) } as Partial<Sacrifice>], [rows, t, manager]);
+  const totals = useMemo(() => [{ id: -1, donor_name: `${rows.filter((r) => !r.cancelled).length} ${t("sacrifices")}`,
+    cost: manager ? String(sum(rows, (r) => r.cost)) : null, sale_price: String(sum(rows, (r) => (r.cancelled ? null : r.sale_price))) } as Partial<Sacrifice>], [rows, t, manager]);
 
   const onEdit = useCallback(async (e: CellValueChangedEvent<Sacrifice>) => {
     const field = e.colDef.field as string;
@@ -88,7 +90,7 @@ export default function SacrificesGrid({ month, contractorId, height, title }: {
     try {
       const updated = await api<Sacrifice>(`/api/sacrifices/${e.data.sacrifice_no}`, { method: "PATCH", body: { [field]: value, expected_version: e.data.version } });
       data.setData((d) => d && d.map((r) => (r.id === updated.id ? updated : r)));
-      if (["sale_price", "cost", "contractor_id", "order_date"].includes(field)) dataChanged();
+      if (["sale_price", "cost", "contractor_id", "order_date", "cancelled"].includes(field)) dataChanged();
       e.api.flashCells({ rowNodes: [e.node] });
     } catch (err: any) {
       e.node.setData({ ...e.data, [field]: e.oldValue == null ? null : (field === "cost" || field === "sale_price") ? String(e.oldValue) : e.oldValue });
@@ -113,7 +115,7 @@ export default function SacrificesGrid({ month, contractorId, height, title }: {
       {cards ? <SacCards rows={rows} colorById={colorById} codeById={codeById} onEdit={setEditing} onRenumbered={() => data.reload()} />
         : <HayahGrid<Sacrifice> rows={rows} cols={cols} totals={totals} onEdit={onEdit} height={height} rowId={(r) => String(r.id)} filters={full}
         rowStyle={(p) => (p.data?.contractor_id && colorById[p.data.contractor_id] ? { background: colorById[p.data.contractor_id] } : undefined)}
-        rowClass={(p) => (p.data?.delivery_date ? "row-done" : "row-wait")} />}
+        rowClass={(p) => (p.data?.cancelled ? "row-cancelled" : p.data?.delivery_date ? "row-done" : "row-wait")} />}
       {editing && <SacrificeForm s={editing} contractors={contractors.data || []} animals={lists.data?.animal_types || []}
         addons={lists.data?.sacrifice_addons || ["إطعام"]}
         onClose={() => setEditing(null)} onSaved={(u) => { setEditing(null); data.setData((d) => d && d.map((r) => (r.id === u.id ? u : r))); dataChanged(); }} />}
@@ -181,14 +183,15 @@ function SacCards({ rows, colorById, codeById, onEdit, onRenumbered }: { rows: S
   const money = useMoney();
   const go = useNavigate();
   const list = [...rows].sort(newestFirst((s) => s.sacrifice_no));
+  const live = list.filter((s) => !s.cancelled);
   return <>
-    <div className="cards-sum muted"><b>{num(list.length)}</b> {t("sacrifices")} · {money(sum(list, (r) => r.sale_price))}</div>
+    <div className="cards-sum muted"><b>{num(live.length)}</b> {t("sacrifices")} · {money(sum(live, (r) => r.sale_price))}</div>
     <div className="well-cards">{list.map((s) => {
       const color = s.contractor_id ? colorById[s.contractor_id] : "";
-      return <article key={s.id} className="well-card" style={color ? { background: color } : undefined} onClick={() => onEdit(s)}>
+      return <article key={s.id} className={`well-card${s.cancelled ? " is-cancelled" : ""}`} style={color ? { background: color } : undefined} onClick={() => onEdit(s)}>
         <header><span className="well-no">{s.sacrifice_no}</span><span onClick={(e) => e.stopPropagation()}><NumberEditButton kind="sacrifice" current={s.sacrifice_no} onDone={onRenumbered} /></span><OpenIcon kind="sacrifice" no={s.sacrifice_no} />{s.animal_type && <span className="chip">{s.animal_type}</span>}
           {splitAddons(s.extras).map((a) => <span key={a} className="chip addon">＋ {a}</span>)}<span className="grow" />
-          {s.delivery_date ? <span className="badge ok">{t("delivered")}</span> : <span className="badge warn">{t("st_pending")}</span>}</header>
+          {s.cancelled ? <span className="badge bad">{t("st_cancelled")}</span> : s.delivery_date ? <span className="badge ok">{t("delivered")}</span> : <span className="badge warn">{t("st_pending")}</span>}</header>
         <div className="who phone-wa">{s.donor_name || s.dedication || "—"}
           {s.customer_phone && <span onClick={(e) => e.stopPropagation()}><WaPhoneIcon e164={s.customer_phone_e164} status={s.customer_phone_status} /></span>}</div>
         {s.shopify_order && <div className="muted" style={{ fontSize: 12.5 }} onClick={(e) => e.stopPropagation()}>{t("order_no")} <OrderChip order={s.shopify_order} /></div>}
@@ -212,7 +215,7 @@ function SacrificeForm({ s, contractors, animals, addons, onClose, onSaved }: { 
   const manager = can(...MANAGERS);
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
   const keys = ["order_date", "donor_name", "customer_phone", "customer_phone_country", "delivery_date", "contractor_id", "animal_type", "cost", "sale_price", "payment_method",
-    "extras", "sales_source", "shopify_order", "intention", "dedication", "notes"].filter((k) => manager || !STAFF_LOCKED.has(k));
+    "extras", "sales_source", "shopify_order", "intention", "dedication", "notes", "cancelled"].filter((k) => manager || !STAFF_LOCKED.has(k));
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const body: any = {};
@@ -251,6 +254,8 @@ function SacrificeForm({ s, contractors, animals, addons, onClose, onSaved }: { 
     </div>
     <div style={{ marginTop: 12 }}><Field label={t("dedication")}><textarea value={f.dedication ?? ""} onChange={set("dedication")} /></Field></div>
     <div style={{ marginTop: 12 }}><Field label={t("notes")}><textarea value={f.notes ?? ""} onChange={set("notes")} /></Field></div>
+    <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12 }}>
+      <input type="checkbox" checked={!!f.cancelled} onChange={(e) => setF({ ...f, cancelled: e.target.checked })} style={{ width: 18, height: 18, flex: "none" }} /> {t("cancel_mark")}</label>
     <ErrorBox error={err} />
     <div className="actions"><button type="button" onClick={onClose}>{t("cancel")}</button><button className="primary">{t("save")}</button></div>
   </form></Modal>;

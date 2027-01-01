@@ -472,6 +472,7 @@ class Sacrifice(Base):
     parent_project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), index=True)
     dedication: Mapped[str | None] = mapped_column(Text)  # الإهداء
     notes: Mapped[str | None] = mapped_column(Text)
+    cancelled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # «ملغي»: keeps its number, out of work and totals
     is_sample: Mapped[bool] = mapped_column(Boolean, default=False)
     version: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -511,6 +512,7 @@ class Suqya(Base):
     received_date: Mapped[date | None] = mapped_column(Date)
     delivery_date: Mapped[date | None] = mapped_column(Date)
     currency: Mapped[str] = mapped_column(String(3), default="USD")
+    cancelled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # «ملغي»: keeps its number, out of work and totals
     notes: Mapped[str | None] = mapped_column(Text)
     shopify_order: Mapped[str | None] = mapped_column(String(60), index=True)
     sales_source: Mapped[str | None] = mapped_column(String(120))
@@ -624,6 +626,7 @@ class ShopifyOrderItem(Base):
     sacrifice_id: Mapped[int | None] = mapped_column(ForeignKey("sacrifices.id"), index=True)
     suqya_id: Mapped[int | None] = mapped_column(ForeignKey("suqya.id"), index=True)
     match: Mapped[str | None] = mapped_column(String(20))  # past orders: sure | likely | guess | created | none
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # its cancellation/refund was handled (once)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

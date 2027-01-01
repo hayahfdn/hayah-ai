@@ -20,11 +20,11 @@ import zipfile
 from datetime import date
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import (
-    Contractor, MediaAsset, Plaque, PlaqueStatus as S, PlaqueVersion, Project, Sacrifice, User, utcnow,
+    ConstructionStatus, Contractor, MediaAsset, Plaque, PlaqueStatus as S, PlaqueVersion, Project, Sacrifice, User, utcnow,
 )
 from app.services import prayers
 from app.services.audit import audit
@@ -360,8 +360,14 @@ def row(db: Session, pl: Plaque, rec=None, versions: bool = False) -> dict:
     return out
 
 
+def _wanted():
+    """Plaques of orders that are not cancelled."""
+    return ~or_(exists().where(Project.id == Plaque.project_id, Project.construction_status == ConstructionStatus.cancelled),
+                exists().where(Sacrifice.id == Plaque.sacrifice_id, Sacrifice.cancelled.is_(True)))
+
+
 def list_plaques(db: Session, statuses: list[S], kind: str | None = None, q: str | None = None, limit: int = 300) -> list[dict]:
-    stmt = select(Plaque).where(Plaque.status.in_(statuses))
+    stmt = select(Plaque).where(Plaque.status.in_(statuses), _wanted())
     if kind in ("well", "sacrifice"):
         stmt = stmt.where(Plaque.kind == kind)
     rows = list(db.scalars(stmt.order_by(Plaque.updated_at.desc()).limit(limit)))
@@ -374,7 +380,7 @@ def list_plaques(db: Session, statuses: list[S], kind: str | None = None, q: str
 
 
 def counts(db: Session, for_manager: bool = True) -> dict:
-    by = dict(db.execute(select(Plaque.status, func.count()).group_by(Plaque.status)).all())
+    by = dict(db.execute(select(Plaque.status, func.count()).where(_wanted()).group_by(Plaque.status)).all())
     g = lambda *ss: sum(by.get(s, 0) for s in ss)  # noqa: E731
     return {"needs_confirmation": g(*OPEN), "draft": g(S.draft), "ready_for_review": g(S.ready_for_review),
             "awaiting_customer": g(S.awaiting_customer), "needs_changes": g(S.needs_changes),

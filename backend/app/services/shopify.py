@@ -17,8 +17,10 @@ Rules:
   already typed in the workbook (Shopify column) is linked, not re-created.
 - Numbers come from a simple rule (highest real number + 1, or the start number
   set in Settings), never from AI.
-- Nothing is deleted. A cancelled or refunded order marks its records (payment
-  "refunded" + a note) so a manager can decide.
+- Nothing is deleted and no number moves or is used again. The records of a cancelled or refunded order
+  are marked «ملغي» + a note (Hayah, 1 Jan 2027) and leave active work and totals. A refund minus the payment
+  fee, which Shopify calls "partially refunded", counts as refunded (REFUNDED_SHARE). A well that is already
+  built or delivered only gets payment "refunded" + the note.
 - The admin's app keys live encrypted in the database (Settings > Shopify).
 """
 from __future__ import annotations
@@ -34,7 +36,7 @@ from sqlalchemy import Text, func, select, text
 from sqlalchemy.orm import Session
 
 from app.integrations import shopify as api
-from app.models import PaymentStatus, Project, Sacrifice, ShopifyOrder, ShopifyOrderItem, Suqya, utcnow
+from app.models import ConstructionStatus, DeliveryStatus, PaymentStatus, Project, Sacrifice, ShopifyOrder, ShopifyOrderItem, Suqya, utcnow
 from app.services import addons
 from app.services import repeat_customers
 from app.services import addons as addons_svc  # "addons" is also a local list in build_units
@@ -58,6 +60,7 @@ SECRET_CC = "shopify_cc_token"
 TOPICS = ["ORDERS_CREATE", "ORDERS_PAID", "ORDERS_UPDATED", "ORDERS_CANCELLED"]
 RECHECK_HOOKS_S = 6 * 3600  # the scheduled sync re-adds any missing webhook this often
 CENT = Decimal("0.01")
+REFUNDED_SHARE = Decimal("0.9")  # refunds usually keep back the ~3% payment fee (#1704: 484.23 of 499)
 
 DEFAULTS = {
     "store_domain": "", "client_id": "", "enabled": False, "only_paid": True,
@@ -221,8 +224,9 @@ ORDERS_QUERY = """query($first: Int!, $after: String, $q: String) {
     nodes { id name createdAt displayFinancialStatus cancelledAt note phone
       customAttributes { key value }
       currentTotalPriceSet { shopMoney { amount currencyCode } }
+      totalRefundedSet { shopMoney { amount } }
       billingAddress { name phone countryCodeV2 }
-      lineItems(first: 50) { nodes { id title variantTitle quantity
+      lineItems(first: 50) { nodes { id title variantTitle quantity currentQuantity
         product { id }
         customAttributes { key value }
         originalUnitPriceSet { shopMoney { amount } }
@@ -275,6 +279,13 @@ def sync_now(db: Session, *, full: bool = False, max_pages: int = 20) -> dict:
         if not page["pageInfo"]["hasNextPage"]:
             break
         after = page["pageInfo"]["endCursor"]
+    if not st.get("refunds_checked"):
+        found = recheck_refunds(db, cfg)
+        if found is not None:
+            _state(db, refunds_checked=started.isoformat())
+            if found:
+                counts["cancelled"] = found
+        db.commit()
     try:
         split = split_imported_addons(db)
         if split:
@@ -324,9 +335,11 @@ def slim_rest(o: dict) -> dict:
     return {**{k: o.get(k) for k in keep},
             "customer": {"first_name": cust.get("first_name"), "last_name": cust.get("last_name"), "phone": cust.get("phone")},
             "billing_address": {"name": bill.get("name"), "phone": bill.get("phone"), "country_code": bill.get("country_code")},
-            "line_items": [{k: li.get(k) for k in ("id", "product_id", "title", "variant_title", "quantity", "price",
+            "line_items": [{k: li.get(k) for k in ("id", "product_id", "title", "variant_title", "quantity", "current_quantity", "price",
                                                     "discount_allocations", "properties")}
-                           for li in o.get("line_items") or []]}
+                           for li in o.get("line_items") or []],
+            "refunds": [{"transactions": [{k: t.get(k) for k in ("kind", "status", "amount")} for t in r.get("transactions") or []]}
+                        for r in o.get("refunds") or []]}  # only how much was given back
 
 
 def normalize_rest(o: dict) -> dict:
@@ -338,10 +351,13 @@ def normalize_rest(o: dict) -> dict:
         disc = sum((_money(d.get("amount")) for d in li.get("discount_allocations") or []), Decimal(0))
         lines.append({"id": int(li["id"]), "title": li.get("title") or "", "variant_title": li.get("variant_title"),
                       "quantity": int(li.get("quantity") or 1), "unit_price": _money(li.get("price")),
+                      "current_quantity": li.get("current_quantity"),
                       "discount": disc, "props": _attrs(li.get("properties")),
                       "product_id": int(li["product_id"]) if li.get("product_id") else None})
     return {"id": int(o["id"]), "name": o.get("name") or f"#{o.get('order_number')}",
             "created_at": o.get("created_at"), "financial_status": (o.get("financial_status") or "").lower(),
+            "refunded": sum((_money(t.get("amount")) for r in o.get("refunds") or [] for t in r.get("transactions") or []
+                             if t.get("kind") == "refund" and t.get("status") == "success"), Decimal(0)),
             "cancelled": bool(o.get("cancelled_at")), "total": _money(o.get("current_total_price") or o.get("total_price")),
             "currency": o.get("currency") or "USD", "note": o.get("note"),
             "attrs": _attrs(o.get("note_attributes")),
@@ -368,12 +384,14 @@ def normalize_graphql(n: dict) -> dict:
         lines.append({"id": api.gid_number(li["id"]), "title": li.get("title") or "", "variant_title": li.get("variantTitle"),
                       "quantity": int(li.get("quantity") or 1),
                       "unit_price": _money(li["originalUnitPriceSet"]["shopMoney"]["amount"]),
+                      "current_quantity": li.get("currentQuantity"),
                       "discount": disc, "props": _attrs(li.get("customAttributes"), "key"),
                       "product_id": api.gid_number(li["product"]["id"]) if (li.get("product") or {}).get("id") else None})
     money = (n.get("currentTotalPriceSet") or {}).get("shopMoney") or {}
     attrs = _attrs(n.get("customAttributes"), "key")
     return {"id": api.gid_number(n["id"]), "name": n["name"], "created_at": n.get("createdAt"),
             "financial_status": (n.get("displayFinancialStatus") or "").lower(), "cancelled": bool(n.get("cancelledAt")),
+            "refunded": _money(((n.get("totalRefundedSet") or {}).get("shopMoney") or {}).get("amount")),
             "total": _money(money.get("amount")), "currency": money.get("currencyCode") or "USD", "note": n.get("note"),
             "attrs": attrs,
             "customer_name": " ".join(x for x in [cust.get("firstName"), cust.get("lastName")] if x) or bill.get("name")
@@ -533,7 +551,7 @@ def import_order(db: Session, o: dict, *, source: str = "webhook") -> dict:
     db.flush()
 
     result = {"status": row.status, "created_wells": 0, "created_sacrifices": 0, "created_suqya": 0}
-    if o["cancelled"] or refunded:
+    if o["cancelled"] or refunded or _fully_refunded(o):
         if not row.cancelled:
             _mark_cancelled(db, row, o)
         row.cancelled = True
@@ -542,6 +560,8 @@ def import_order(db: Session, o: dict, *, source: str = "webhook") -> dict:
     if row.source == "history":  # a past order: handled by the history import, never re-created here
         return result
     if row.status in {"imported", "already_in_workbook", "nothing_to_import", "needs_review"}:
+        if gone := _refunded_units(o):
+            _mark_cancelled(db, row, o, units=gone)
         if paid:
             _mark_paid(db, row)
         return result
@@ -566,7 +586,8 @@ def import_order(db: Session, o: dict, *, source: str = "webhook") -> dict:
         audit(db, "shopify.order_linked", "shopify_order", o["name"], actor_label="Shopify", after={"message": row.message})
         return result
 
-    units, problems = _plan(db, row, o, cfg)
+    # an item taken off the order before it got here never becomes a project
+    units, problems = _plan(db, row, {**o, "lines": [li for li in o["lines"] if _left(li) > 0]}, cfg)
     made = []
     for x in units:
         made.append(_create_unit(db, row, o, x, cfg, paid))
@@ -579,6 +600,8 @@ def import_order(db: Session, o: dict, *, source: str = "webhook") -> dict:
     else:
         row.status = "imported"
     row.message = "; ".join(([f"Created {', '.join(made)}"] if made else []) + problems) or None
+    if gone := _refunded_units(o):
+        _mark_cancelled(db, row, o, units=gone)
     result["status"] = row.status
     audit(db, "shopify.order_imported", "shopify_order", o["name"], actor_label="Shopify",
           after={"status": row.status, "message": row.message, "source": source})
@@ -587,6 +610,28 @@ def import_order(db: Session, o: dict, *, source: str = "webhook") -> dict:
 
 def _net(li: dict) -> Decimal:
     return (li["unit_price"] - (li["discount"] / li["quantity"])).quantize(CENT, ROUND_HALF_UP)
+
+
+def _left(li: dict) -> int:
+    """How many of this line are still on the order (older copies do not say: all of them)."""
+    cur = li.get("current_quantity")
+    return li["quantity"] if cur is None else int(cur)
+
+
+def _fully_refunded(o: dict) -> bool:
+    """The customer got (nearly) everything back, whatever Shopify calls it."""
+    value = sum((_net(li) * li["quantity"] for li in o["lines"]), Decimal(0))
+    return value > 0 and Decimal(str(o.get("refunded") or 0)) >= value * REFUNDED_SHARE
+
+
+def _refunded_units(o: dict) -> set[tuple[int, int]]:
+    """{(line, unit)} taken off the order AND paid back. An item swapped for another one in Shopify is taken off
+    without a matching refund, so its project is left alone."""
+    gone = [(li, u) for li in o["lines"] for u in range(_left(li) + 1, li["quantity"] + 1)]
+    value = sum((_net(li) for li, _ in gone), Decimal(0))
+    if not gone or value <= 0 or Decimal(str(o.get("refunded") or 0)) < value * REFUNDED_SHARE:
+        return set()
+    return {(li["id"], u) for li, u in gone}
 
 
 def _plan(db: Session, row: ShopifyOrder, o: dict, cfg: dict) -> tuple[list[dict], list[str]]:
@@ -921,21 +966,70 @@ def _mark_paid(db: Session, row: ShopifyOrder) -> None:
             psvc.update_project(db, p, {"payment_status": PaymentStatus.paid}, actor=None, source="shopify")
 
 
-def _mark_cancelled(db: Session, row: ShopifyOrder, o: dict) -> None:
-    """Never delete: mark the records so a manager can decide what to do."""
-    note = f"Shopify order {o['name']} was cancelled/refunded on {date.today().isoformat()}. Check before building."
-    ps, ss = _linked(db, row)
-    for p in ps:
-        psvc.update_project(db, p, {"payment_status": PaymentStatus.refunded,
-                                    "notes": ((p.notes or "") + "\n" + note).strip()}, actor=None, source="shopify")
-    for s in ss:
-        fin.update_sacrifice(db, s, {"notes": ((s.notes or "") + "\n" + note).strip()}, actor=None, source="shopify")
-    qs = _linked_suqya(db, row)
-    for q in qs:
-        q.notes = ((q.notes or "") + "\n" + note).strip()
-    row.status = "cancelled"
-    row.message = note if (ps or ss or qs) else f"Cancelled/refunded in Shopify ({o['financial_status'] or 'cancelled'})"
-    audit(db, "shopify.order_cancelled", "shopify_order", o["name"], actor_label="Shopify", after={"message": row.message})
+def _mark_cancelled(db: Session, row: ShopifyOrder, o: dict, units: set[tuple[int, int]] | None = None) -> list[str]:
+    """Mark the records of a cancelled/refunded order, or only of these units. Never deletes, never changes a number.
+    Each item is handled once, so a mark a manager takes off stays off. Returns e.g. ["well 1671"]."""
+    note = f"Shopify order {o['name']} was cancelled/refunded on {date.today().isoformat()}."
+    items = list(db.scalars(select(ShopifyOrderItem).where(ShopifyOrderItem.order_id == row.id).order_by(ShopifyOrderItem.id)))
+    todo = [i for i in items if i.cancelled_at is None and (units is None or (i.line_item_id, i.unit) in units)]
+    for i in todo:
+        i.cancelled_at = utcnow()
+    done = []
+    add = lambda r, extra="": ((r.notes or "") + "\n" + note + extra).strip()  # noqa: E731
+    built = " It was already built or delivered, so it is not marked cancelled."
+    for p in {i.project_id: db.get(Project, i.project_id) for i in todo if i.project_id}.values():
+        keep = p.construction_status == ConstructionStatus.completed or p.delivery_status == DeliveryStatus.delivered
+        psvc.update_project(db, p, {"payment_status": PaymentStatus.refunded, "notes": add(p, built if keep else "")}
+                            | ({} if keep else {"construction_status": ConstructionStatus.cancelled}), actor=None, source="shopify")
+        done.append(f"well {p.well_id}")
+    for s in {i.sacrifice_id: db.get(Sacrifice, i.sacrifice_id) for i in todo if i.sacrifice_id}.values():
+        keep = s.delivery_status == DeliveryStatus.delivered
+        fin.update_sacrifice(db, s, {"notes": add(s, built if keep else "")} | ({} if keep else {"cancelled": True}),
+                             actor=None, source="shopify")
+        done.append(f"sacrifice {s.sacrifice_no}")
+    for q in {i.suqya_id: db.get(Suqya, i.suqya_id) for i in todo if i.suqya_id}.values():
+        if db.scalar(select(ShopifyOrderItem.id).where(ShopifyOrderItem.suqya_id == q.id, ShopifyOrderItem.cancelled_at.is_(None)).limit(1)):
+            continue  # one سقيا for several units (#1640), and some of them are still wanted
+        keep = bool(q.delivery_date)
+        before = suqya_svc.view(q)
+        q.notes, q.cancelled, q.updated_at = add(q, built if keep else ""), q.cancelled or not keep, utcnow()
+        audit(db, "suqya.update", "suqya", q.suqya_no, actor_label="Shopify", before=before, after=suqya_svc.view(q))
+        done.append(f"سقيا {q.suqya_no}")
+    if units is None:
+        row.status = "cancelled"
+        row.message = f"{note} {', '.join(done)}" if done else f"Cancelled/refunded in Shopify ({o['financial_status'] or 'cancelled'})"
+    elif done:
+        row.message = "; ".join(filter(None, [row.message, f"Cancelled/refunded: {', '.join(done)}"]))
+    if units is None or done:
+        audit(db, "shopify.order_cancelled", "shopify_order", o["name"], actor_label="Shopify", after={"message": row.message})
+    db.flush()
+    return done
+
+
+def recheck_refunds(db: Session, cfg: dict) -> list[str] | None:
+    """Once, after this rule came in: read the orders that were refunded or cancelled before it (#1704, #1950).
+    None when Shopify could not be read, so the next sync tries again."""
+    q = "(financial_status:partially_refunded OR financial_status:refunded OR status:cancelled)"
+    if cfg.get("import_from"):
+        q += f" AND created_at:>='{cfg['import_from']}'"
+    after, out = None, []
+    try:
+        for _ in range(20):
+            page = orders_page(db, ORDERS_QUERY, {"first": 50, "after": after, "q": q})
+            for node in page["nodes"]:
+                o = normalize_graphql(node)
+                was = db.scalar(select(ShopifyOrder.cancelled).where(ShopifyOrder.shopify_id == o["id"]))
+                if import_order(db, o, source="sync").get("status") == "cancelled" and not was:
+                    out.append(o["name"])
+                db.commit()
+            if not page["pageInfo"]["hasNextPage"]:
+                return out
+            after = page["pageInfo"]["endCursor"]
+        return out
+    except Exception:  # never let this stop the sync itself
+        db.rollback()
+        log.exception("shopify: reading earlier refunds failed")
+        return None
 
 
 def _jsonable_order(o: dict) -> dict:
@@ -955,7 +1049,7 @@ def sales_summary(db: Session, start: date, end: date) -> dict:
     rows = db.execute(text("""
         select to_char(date_trunc('month', o.created_at_shop), 'YYYY-MM') m, i.kind, count(*) n, coalesce(sum(i.amount), 0) a
         from shopify_order_items i join shopify_orders o on o.id = i.order_id
-        where i.kind in ('well', 'sacrifice') and not o.cancelled
+        where i.kind in ('well', 'sacrifice') and not o.cancelled and i.cancelled_at is null
           and o.created_at_shop::date between :s and :e
         group by 1, 2 order by 1"""), {"s": start, "e": end}).all()
     months: dict[str, dict] = {}
@@ -970,7 +1064,7 @@ def sales_summary(db: Session, start: date, end: date) -> dict:
         select coalesce(p.source_group, s.source_group, 'Unknown') src, count(*), coalesce(sum(i.amount), 0)
         from shopify_order_items i join shopify_orders o on o.id = i.order_id
         left join projects p on p.id = i.project_id left join sacrifices s on s.id = i.sacrifice_id
-        where i.kind in ('well', 'sacrifice') and not o.cancelled
+        where i.kind in ('well', 'sacrifice') and not o.cancelled and i.cancelled_at is null
           and o.created_at_shop::date between :s and :e group by 1 order by 3 desc"""), {"s": start, "e": end}).all()
     total = sum(r["wells_amount"] + r["sacrifices_amount"] for r in months.values())
     return {"orders": orders or 0, "total_amount": total, "by_month": list(months.values()),

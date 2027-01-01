@@ -163,9 +163,9 @@ function ListAndNew({ standalone }: { standalone?: boolean }) {
         <div className="table-wrap"><table className="table">
           <thead><tr><th>{t("sq_no")}</th><th>{t("sq_date")}</th><th>{t("sq_name")}</th><th>{t("sq_qty")}</th>{hasCustomer && <th>{t("sq_customer")}</th>}<th>{t("sq_price")}</th><th>{t("sq_shopify")}</th>{hasPlaque && <th>{t("sq_plaque")}</th>}</tr></thead>
           <tbody>{data.items.map((o) => (
-            <tr key={o.suqya_no} className="clickable" onClick={() => nav(`/plaque/suqya/${o.suqya_no}`)}>
+            <tr key={o.suqya_no} className={`clickable${o.cancelled ? " is-cancelled" : ""}`} onClick={() => nav(`/plaque/suqya/${o.suqya_no}`)}>
               <td className="mono"><span className="no-cell"><Link to={`/plaque/suqya/${o.suqya_no}`}>{o.suqya_no}</Link>
-                <NumberEditButton kind="suqya" current={o.suqya_no} onDone={() => load()} /><OpenIcon kind="suqya" no={o.suqya_no} /></span></td>
+                <NumberEditButton kind="suqya" current={o.suqya_no} onDone={() => load()} /><OpenIcon kind="suqya" no={o.suqya_no} />{o.cancelled && <span className="badge bad">{t("st_cancelled")}</span>}</span></td>
               <td>{fmtDate(o.order_date)}</td><td>{o.donor_name || "—"}{o.dua ? <span className="muted"> · {o.dua}</span> : null}</td>
               <td>{o.quantity}</td>{hasCustomer && <td><span className="phone-wa">{o.customer_name || o.customer_phone || "—"}
                 {o.customer_phone && <WaPhoneIcon e164={o.customer_phone_e164} status={o.customer_phone_status} />}</span></td>}
@@ -260,6 +260,10 @@ function Editor({ no }: { no: string }) {
     if (!window.confirm(t("sq_delete_q"))) return;
     try { await api(`/api/suqya/${no}`, { method: "DELETE" }); nav("/plaque/suqya"); } catch (e: any) { toast(e.message); }
   };
+  const toggleCancelled = async () => {
+    if (!o.cancelled && !window.confirm(t("cancel_q"))) return;
+    try { setO(await api<SuqyaOrder>(`/api/suqya/${no}`, { method: "PATCH", body: { cancelled: !o.cancelled } })); toast(t("saved")); } catch (e: any) { toast(e.message); }
+  };
   const tpl = templateOf(design);
   const isStd = tpl.trim() === defaultTemplate(design).trim();
   const insert = (ph: string) => {
@@ -276,7 +280,7 @@ function Editor({ no }: { no: string }) {
     <Field key={k} label={label}><input dir={dir} value={String(design[k] ?? "")} onChange={(e) => setD(k, e.target.value)} /></Field>);
   return <>
     <div className="topbar">
-      <div><Link to="/plaque/suqya" className="muted">‹ {t("sq_title")}</Link><h1>💧 {t("sq_plaque")} · <span className="mono">{no}</span> <SendDetails kind="suqya" no={no} big /></h1>
+      <div><Link to="/plaque/suqya" className="muted">‹ {t("sq_title")}</Link><h1>💧 {t("sq_plaque")} · <span className="mono">{no}</span> <SendDetails kind="suqya" no={no} big /> {o.cancelled && <span className="badge bad">{t("st_cancelled")}</span>}</h1>
         {(o.customer_name || o.customer_phone) && <div className="phone-wa" style={{ marginTop: 4 }}>
           <span>{t("sq_customer")}: <b>{o.customer_name || "—"}</b></span>
           {o.customer_phone && <><bdi dir="ltr" className="mono muted">{o.customer_phone_e164 || o.customer_phone}</bdi>
@@ -307,6 +311,7 @@ function Editor({ no }: { no: string }) {
         <div className="card">
           <h2 style={{ marginTop: 0 }}>{t("sq_order")}</h2>
           <OrderFields part="rest" f={f} set={setOrder} />
+          <button type="button" style={{ marginTop: 8 }} onClick={toggleCancelled}>{o.cancelled ? `↩ ${t("cancel_undo")}` : `⊘ ${t("cancel_do")}`}</button>
           <div className="suqya-form" style={{ marginTop: 8 }}>{txt("month_text", t("sq_month_plaque"))}</div>
         </div>
         <div className="card" style={{ marginTop: 14 }}>

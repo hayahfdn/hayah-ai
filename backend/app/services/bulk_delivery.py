@@ -51,7 +51,9 @@ def _candidates(db: Session, today: date | None = None):
     sacs = db.scalars(select(Sacrifice).where(Sacrifice.is_sample.is_(False),
                                               Sacrifice.delivery_status != DeliveryStatus.delivered))
     for s in sacs:
-        if not s.order_date:
+        if s.cancelled:
+            skipped["sacrifice_cancelled"] += 1
+        elif not s.order_date:
             skipped["sacrifice_no_order_date"] += 1
         elif s.order_date < cut:
             out.append(("sacrifice", s))

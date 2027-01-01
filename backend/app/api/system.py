@@ -3,7 +3,7 @@ from datetime import date, timedelta
 
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, func, select, text
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -75,10 +75,10 @@ def _monthly_trend(db: Session, months: int = 12) -> dict:
     keys.reverse()
     start = date(int(keys[0][:4]), int(keys[0][5:]), 1)
     out = {"months": keys}
-    for name, table, col, extra in [("orders", "projects", "order_date", "merged_into_id is null"),
+    for name, table, col, extra in [("orders", "projects", "order_date", "merged_into_id is null and construction_status <> 'cancelled'"),
                                     ("completed", "projects", "completion_date", "merged_into_id is null"),
                                     ("delivered", "projects", "delivery_date", "merged_into_id is null"),
-                                    ("sacrifices", "sacrifices", "order_date", "true")]:
+                                    ("sacrifices", "sacrifices", "order_date", "not cancelled")]:
         rows = dict(db.execute(text(f"select to_char(date_trunc('month', {col}), 'YYYY-MM'), count(*) from {table} "
                                     f"where {extra} and {col} >= :s and {col} <= :e group by 1"), {"s": start, "e": today}).all())
         out[name] = [int(rows.get(k, 0)) for k in keys]
@@ -89,8 +89,9 @@ def _monthly_trend(db: Session, months: int = 12) -> dict:
 def dashboard(db: Session = Depends(get_db), _: User = Depends(require_roles(ALL_ROLES))):
     live = Project.merged_into_id.is_(None)
     count = lambda *c: db.scalar(select(func.count()).select_from(Project).where(live, *c))  # noqa: E731
+    wanted = Project.construction_status != ConstructionStatus.cancelled  # cancelled wells keep their number, not their place in the totals
     kpis = {
-        "total_projects": count(),
+        "total_projects": count(wanted),
         "new_orders": count(Project.construction_status == ConstructionStatus.new_order),
         "in_progress": count(Project.construction_status.in_([ConstructionStatus.in_progress, ConstructionStatus.scheduled])),
         "completed": count(Project.construction_status == ConstructionStatus.completed),
@@ -104,7 +105,7 @@ def dashboard(db: Session = Depends(get_db), _: User = Depends(require_roles(ALL
         "pending_delivery_approvals": db.scalar(select(func.count()).select_from(DeliveryConfirmation).where(
             DeliveryConfirmation.status == ApprovalStatus.pending)),
     }
-    by_country = db.execute(select(Project.country, func.count()).where(live).group_by(Project.country)
+    by_country = db.execute(select(Project.country, func.count()).where(live, wanted).group_by(Project.country)
                             .order_by(func.count().desc())).all()
     by_status = db.execute(select(Project.construction_status, func.count()).where(live)
                            .group_by(Project.construction_status)).all()
@@ -121,10 +122,10 @@ def report(start: date | None = None, end: date | None = None, db: Session = Dep
            user: User = Depends(require_roles(ALL_ROLES))):
     end = end or date.today()
     start = start or end - timedelta(days=365)
-    live = Project.merged_into_id.is_(None)
+    live = and_(Project.merged_into_id.is_(None), Project.construction_status != ConstructionStatus.cancelled)
     monthly = db.execute(text("""select to_char(date_trunc('month', order_date), 'YYYY-MM') m, count(*) n,
                                  coalesce(sum(sale_amount),0) amount from projects
-                                 where merged_into_id is null and order_date between :s and :e group by 1 order by 1"""),
+                                 where merged_into_id is null and construction_status <> 'cancelled' and order_date between :s and :e group by 1 order by 1"""),
                          {"s": start, "e": end}).all()
     delivered = db.execute(text("""select to_char(date_trunc('month', delivery_date), 'YYYY-MM') m, count(*) from projects
                                    where merged_into_id is null and delivery_date between :s and :e group by 1 order by 1"""),

@@ -1231,3 +1231,8 @@ button.shop-no:hover, button.shop-no:focus-visible { background: #1f7a3d; color:
 @media (max-width: 640px) { .key-card .key-grid .wide { grid-column: auto; } }
 .key-card .suqya-form { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
 @media (max-width: 640px) { .key-card .suqya-form { grid-template-columns: 1fr; } }
+
+/* cancelled orders keep their number and place, but step back (Hayah, 1 Jan 2027) */
+.hayah-grid .row-cancelled, .well-card.is-cancelled { background: #f1f1f4 !important; }
+.hayah-grid .row-cancelled .ag-cell:not(.well-no):not([col-id="plaque"]), tr.is-cancelled > td:not(:first-child), .well-card.is-cancelled .who, .well-card.is-cancelled .meta { opacity: .5; }
+.hayah-grid .row-cancelled .badge { line-height: 1.7; }

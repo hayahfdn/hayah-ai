@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import case, func, select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -27,7 +27,7 @@ def performance(db: Session = Depends(get_db), _: User = Depends(require_roles(A
         func.sum(case((Project.construction_status == "in_progress", 1), else_=0)),
         func.sum(case((Project.delivery_status == "delivered", 1), else_=0)),
         func.avg(Project.completion_date - Project.construction_start_date),
-    ).outerjoin(Project, Project.contractor_id == Contractor.id).group_by(Contractor.id).order_by(Contractor.code)).all()
+    ).outerjoin(Project, and_(Project.contractor_id == Contractor.id, Project.construction_status != "cancelled")).group_by(Contractor.id).order_by(Contractor.code)).all()
     return [{"id": r[0], "code": r[1], "name": r[2], "projects": r[3], "completed": int(r[4] or 0),
              "in_progress": int(r[5] or 0), "delivered": int(r[6] or 0),
              "avg_build_days": round(float(r[7]), 1) if r[7] is not None else None} for r in rows]

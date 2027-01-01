@@ -21,7 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import (
-    Contractor, DeliveryStatus, FinanceAccount, Project, Sacrifice, Transaction, TX_DEFAULT_DIRECTION, TxKind, User, utcnow,
+    ConstructionStatus, Contractor, DeliveryStatus, FinanceAccount, Project, Sacrifice, Transaction, TX_DEFAULT_DIRECTION, TxKind, User, utcnow,
 )
 from app.services import phones
 from app.services.audit import audit, snapshot
@@ -73,6 +73,16 @@ def month_bounds(month: str) -> tuple[date, date]:
         raise HTTPException(422, "Month must look like 2026-11")
     end = date(y + (m == 12), m % 12 + 1, 1)
     return start, end
+
+
+def _cancelled(r: Project | Sacrifice) -> bool:
+    """«ملغي» (Hayah, 1 Jan 2027): stays in the lists under its number, but is not a sale and is not counted.
+    A cost typed on it still counts: that money was really owed to the contractor."""
+    return r.cancelled if isinstance(r, Sacrifice) else r.construction_status == ConstructionStatus.cancelled
+
+
+def _sale(r: Project | Sacrifice) -> Decimal:
+    return D0 if _cancelled(r) else _d(r.sale_price if isinstance(r, Sacrifice) else r.sale_amount)
 
 
 # ---------------- sacrifices ----------------
@@ -233,7 +243,8 @@ def _live_projects():
 def contractor_ledger(db: Session, c: Contractor) -> dict:
     wells = list(db.scalars(_live_projects().where(Project.contractor_id == c.id)
                             .order_by(Project.order_date.desc().nulls_last(), Project.well_id.desc())))
-    sac = list_sacrifices(db, contractor_id=c.id)
+    wells = [p for p in wells if p.cost or not _cancelled(p)]  # a cancelled one only when it cost something
+    sac = [s for s in list_sacrifices(db, contractor_id=c.id) if s.cost or not _cancelled(s)]
     payments = list_transactions(db, contractor_id=c.id, kind=TxKind.contractor_payment.value)
     extras = [t for t in list_transactions(db, contractor_id=c.id, kind=TxKind.operating_expense.value)
               if not t.voided and t.category == EXTRA_WORK]
@@ -298,11 +309,11 @@ def summary(db: Session, *, include_samples: bool = True) -> dict:
     for p in projects:
         if p.order_date:
             m = monthly[p.order_date.strftime("%Y-%m")]
-            m["well_sales"] += _d(p.sale_amount); m["well_cost"] += _d(p.cost); m["wells"] += 1
+            m["well_sales"] += _sale(p); m["well_cost"] += _d(p.cost); m["wells"] += not _cancelled(p)
     for s in sacrifices:
         if s.order_date:
             m = monthly[s.order_date.strftime("%Y-%m")]
-            m["sac_sales"] += _d(s.sale_price); m["sac_cost"] += _d(s.cost); m["sacrifices"] += 1
+            m["sac_sales"] += _sale(s); m["sac_cost"] += _d(s.cost); m["sacrifices"] += not _cancelled(s)
     ads_channel: dict[str, Decimal] = defaultdict(lambda: D0)
     opex_cat: dict[str, Decimal] = defaultdict(lambda: D0)
     for t in txs:
@@ -372,9 +383,9 @@ def summary(db: Session, *, include_samples: bool = True) -> dict:
     def window(a, b):
         w = [p for p in projects if p.order_date and a <= p.order_date <= b]
         s = [x for x in sacrifices if x.order_date and a <= x.order_date <= b]
-        sales = sum((_d(p.sale_amount) for p in w), D0) + sum((_d(x.sale_price) for x in s), D0)
+        sales = sum((_sale(r) for r in [*w, *s]), D0)
         cost = sum((_d(p.cost) for p in w), D0) + sum((_d(x.cost) for x in s), D0)
-        return {"from": a, "to": b, "wells": len(w), "sacrifices": len(s), "sales": float(sales),
+        return {"from": a, "to": b, "wells": sum(not _cancelled(p) for p in w), "sacrifices": sum(not _cancelled(x) for x in s), "sales": float(sales),
                 "profit": float(sales - cost)}
 
     loans = [{"partner": a["name"], "amount": a.get("loans", 0.0)} for a in accounts if a["kind"] == "partner"]
@@ -383,7 +394,8 @@ def summary(db: Session, *, include_samples: bool = True) -> dict:
                      "margin_pct": round(gross / total_sales * 100, 1) if total_sales else None,
                      "ad_spend": ads_total, "operating_expenses": opex_total,
                      "pure_profit": gross - ads_total - opex_total, "cash_on_hand": cash,
-                     "owed_to_contractors": owed_total, "wells": len(projects), "sacrifices": len(sacrifices)},
+                     "owed_to_contractors": owed_total, "wells": sum(not _cancelled(p) for p in projects),
+                     "sacrifices": sum(not _cancelled(s) for s in sacrifices)},
         "by_month": by_month, "contractors": contractors,
         "ads_by_channel": [{"channel": k, "amount": float(v)} for k, v in sorted(ads_channel.items(), key=lambda x: -x[1])],
         "opex_by_category": [{"category": k, "amount": float(v)} for k, v in sorted(opex_cat.items(), key=lambda x: -x[1])],

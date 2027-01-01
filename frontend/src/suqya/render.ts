@@ -22,7 +22,7 @@ export interface SuqyaOrder {
   customer_name: string | null; customer_phone: string | null; customer_phone_country: string | null;
   customer_phone_e164: string | null; customer_phone_status: string | null; sale_price: number | null; currency: string;
   notes: string | null; shopify_order?: string | null; sales_source?: string | null; dedication?: string | null; design: Partial<SuqyaDesign> | null; plaque_saved_at: string | null; plaque_saved_by: string | null;
-  sent_at: string | null; sent_by: string | null; created_by: string | null; created_at: string; month_text: string;
+  cancelled?: boolean; sent_at: string | null; sent_by: string | null; created_by: string | null; created_at: string; month_text: string;
 }
 
 /** The plaque filled from the order, with the saved design (text the person changed) on top. */

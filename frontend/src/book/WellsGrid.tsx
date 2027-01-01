@@ -80,7 +80,8 @@ export default function WellsGrid({ month, contractorId, height, title }: { mont
         cellClassRules: { "id-done": (p) => p.data?.delivery_status === "delivered", "id-wait": (p) => p.data?.delivery_status === "pending" } }),
       { colId: "plaque", headerName: t("plaque"), width: 160, editable: false, sortable: false,
         filter: false, cellClass: "plaque-cell",
-        cellRenderer: (p: any) => (p.node.isRowPinned() || !p.data ? null : <PlaqueBadge p={p.data} compact />) },
+        cellRenderer: (p: any) => (p.node.isRowPinned() || !p.data ? null
+          : p.data.construction_status === "cancelled" ? <span className="badge bad">{st("cancelled")}</span> : <PlaqueBadge p={p.data} compact />) },
       col("order_date", dateCol),
       col("customer_phone", { width: 175, cellStyle: { direction: "ltr", textAlign: "end" },
         // the WhatsApp icon beside the number opens the customer's chat (double-click still edits the number)
@@ -95,7 +96,7 @@ export default function WellsGrid({ month, contractorId, height, title }: { mont
       showSale && moneyCol<Project>("sale_amount", t("sale_amount"), manager || staff, money),
       showMoney && moneyCol<Project>("cost", t("cost"), manager, money),
       showMoney && { colId: "profit", headerName: t("profit"), editable: false, width: 105, cellClass: "num locked",
-        valueGetter: (p) => (p.data?.sale_amount == null && p.data?.cost == null ? null : n(p.data?.sale_amount) - n(p.data?.cost)),
+        valueGetter: (p) => (p.data?.sale_amount == null && p.data?.cost == null ? null : (p.data?.construction_status === "cancelled" ? 0 : n(p.data?.sale_amount)) - n(p.data?.cost)),
         valueFormatter: (p) => money(p.value), cellClassRules: { "neg": (p) => n(p.value) < 0 } },
       extra(col("payment_method", { width: 125 })),
       col("extras", { headerName: t("addons"), width: 150, tooltipValueGetter: (p) => p.value || null }), extra(col("shopify_order", { width: 105 })), extra(col("sales_source", { width: 120, valueGetter: (p) => p.data?.source_group ?? p.data?.sales_source,
@@ -114,8 +115,9 @@ export default function WellsGrid({ month, contractorId, height, title }: { mont
     return c.filter(Boolean) as ColDef<Project>[];
   }, [t, st, lang, editable, manager, staff, isContractor, contractors.data, codeById, lists.data, money, full]);
 
-  const totals = useMemo(() => [{ id: -1, well_id: null as any, customer_name: `${rows.length} ${t("wells")}`,
-    sale_amount: String(sum(rows, (r) => r.sale_amount)), cost: String(sum(rows, (r) => r.cost)) } as Partial<Project>], [rows, t]);
+  // cancelled wells stay in the list under their number, but are not counted and are not a sale
+  const totals = useMemo(() => [{ id: -1, well_id: null as any, customer_name: `${rows.filter((r) => r.construction_status !== "cancelled").length} ${t("wells")}`,
+    sale_amount: String(sum(rows, (r) => (r.construction_status === "cancelled" ? null : r.sale_amount))), cost: String(sum(rows, (r) => r.cost)) } as Partial<Project>], [rows, t]);
 
   const onEdit = useCallback(async (e: CellValueChangedEvent<Project>) => {
     const field = e.colDef.field as string;
@@ -166,7 +168,7 @@ export default function WellsGrid({ month, contractorId, height, title }: { mont
       {cards ? <WellCards rows={rows} quick={quick} colorById={colorById} codeById={codeById} contractors={contractors.data || []}
           showSale={!isContractor} canEdit={manager || staff} isContractor={isContractor} onSaved={(u) => projects.setData((d) => d && { ...d, items: d.items.map((r) => (r.id === u.id ? u : r)) })} />
         : <HayahGrid<Project> rows={rows} cols={cols} totals={totals} onEdit={onEdit} height={height} gridRef={gridRef} filters={full}
-        rowId={(r) => String(r.id)}
+        rowId={(r) => String(r.id)} rowClass={(p) => (p.data?.construction_status === "cancelled" ? "row-cancelled" : undefined)}
         rowStyle={(p) => (p.data?.contractor_id && colorById[p.data.contractor_id] ? { background: colorById[p.data.contractor_id] } : undefined)}
         onCellDoubleClicked={(e) => { if (e.colDef.field === "well_id" && e.data && !e.node.isRowPinned()) nav(`/projects/${e.data.well_id}`); }} />}
       {history && <Modal title={t("undo_title")} onClose={() => { setHistory(false); projects.reload(); }}>

@@ -248,6 +248,8 @@ def replace_all(db: Session, data: dict, *, actor: User, file: str) -> dict:
                "sales_source": w.get("sales_source"), "received_date": w.get("received_date"),
                "shopify_order": w.get("shopify_order"),
                "payment_status": (PaymentStatus.paid if sale and sale > 0 else PaymentStatus.unpaid) if sale is not None else None}
+        if p.construction_status == ConstructionStatus.cancelled:
+            new["payment_status"] = None  # a cancelled well stays refunded although the sheet still has its price
         new = {k: v for k, v in new.items() if v is not None}  # an empty cell never wipes a value
         orig = _orig_snapshot(db, "project.create", p.well_id)
         edited = [k for k in new if orig is not None and k in orig and not _same(getattr(p, k), orig[k])

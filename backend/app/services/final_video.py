@@ -15,7 +15,7 @@ from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import (
-    FinalVideo, FinalVideoStatus as V, MediaAsset, MediaCategory, Plaque, PlaqueStatus, Project, Sacrifice, User,
+    ConstructionStatus, FinalVideo, FinalVideoStatus as V, MediaAsset, MediaCategory, Plaque, PlaqueStatus, Project, Sacrifice, User,
     VideoStatus, utcnow,
 )
 from app.services.audit import audit
@@ -171,6 +171,7 @@ def _waiting_filter_wells():
     has_video = exists().where(FinalVideo.project_id == Project.id, FinalVideo.current_media_id.is_not(None))
     plaque_sent = exists().where(Plaque.project_id == Project.id, Plaque.status == PlaqueStatus.sent_to_contractor)
     return and_(Project.merged_into_id.is_(None), Project.is_sample.is_(False), ~has_video,
+                Project.construction_status != ConstructionStatus.cancelled,
                 or_(Project.final_video_link.is_(None), Project.final_video_link == ""), plaque_sent)
 
 
@@ -179,7 +180,7 @@ def counts(db: Session) -> dict:
     waiting_wells = db.scalar(select(func.count()).select_from(Project).where(_waiting_filter_wells())) or 0
     sac_has_video = exists().where(FinalVideo.sacrifice_id == Sacrifice.id, FinalVideo.current_media_id.is_not(None))
     waiting_sac = db.scalar(select(func.count()).select_from(Plaque).join(Sacrifice, Plaque.sacrifice_id == Sacrifice.id)
-                            .where(Plaque.status == PlaqueStatus.sent_to_contractor, ~sac_has_video)) or 0
+                            .where(Plaque.status == PlaqueStatus.sent_to_contractor, ~sac_has_video, Sacrifice.cancelled.is_(False))) or 0
     return {"waiting_upload": waiting_wells + waiting_sac, "uploaded": g(V.uploaded),
             "ready_for_delivery": g(V.ready_for_delivery), "sent_to_customer": g(V.sent_to_customer)}
 
@@ -193,7 +194,7 @@ def waiting_list(db: Session, limit: int = 300) -> list[dict]:
                     "customer_phone_status": p.customer_phone_status})
     sac_has_video = exists().where(FinalVideo.sacrifice_id == Sacrifice.id, FinalVideo.current_media_id.is_not(None))
     for s in db.scalars(select(Sacrifice).join(Plaque, Plaque.sacrifice_id == Sacrifice.id)
-                        .where(Plaque.status == PlaqueStatus.sent_to_contractor, ~sac_has_video).limit(limit)):
+                        .where(Plaque.status == PlaqueStatus.sent_to_contractor, ~sac_has_video, Sacrifice.cancelled.is_(False)).limit(limit)):
         out.append({"kind": "sacrifice", "number": s.sacrifice_no, "status": V.not_uploaded.value,
                     "status_ar": LABELS_AR[V.not_uploaded], "customer_name": s.donor_name, "customer_phone_e164": s.customer_phone_e164,
                     "customer_phone_status": s.customer_phone_status})

@@ -461,6 +461,7 @@ class SacrificeFields(BaseModel):
     intention: str | None = Field(default=None, max_length=120)
     dedication: str | None = Field(default=None, max_length=2000)
     notes: str | None = Field(default=None, max_length=10000)
+    cancelled: bool = False
     model_config = ConfigDict(extra="forbid")
 
 
@@ -520,6 +521,7 @@ class SacrificeOut(ORM):
     updated_at: datetime
     parent_project_id: int | None = None
     parent_well_id: int | None = None
+    cancelled: bool = False
 
 
 class AccountOut(ORM):

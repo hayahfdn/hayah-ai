@@ -78,4 +78,4 @@ def view(s: Suqya) -> dict:
     return {"suqya_no": s.suqya_no, "order_date": s.order_date.isoformat() if s.order_date else None, "quantity": s.quantity,
             "donor_name": s.donor_name, "dua": s.dua, "customer_name": s.customer_name, "customer_phone": s.customer_phone,
             "customer_phone_e164": s.customer_phone_e164, "sale_price": str(s.sale_price) if s.sale_price is not None else None,
-            "shopify_order": s.shopify_order, "sales_source": s.sales_source, "notes": s.notes}
+            "shopify_order": s.shopify_order, "sales_source": s.sales_source, "notes": s.notes, "cancelled": bool(s.cancelled)}

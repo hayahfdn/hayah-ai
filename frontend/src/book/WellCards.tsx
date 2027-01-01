@@ -37,6 +37,8 @@ export default function WellCards({ rows, quick, colorById, contractors, showSal
       r.contractor_id ? nameById[r.contractor_id] : ""].some((v) => String(v ?? "").toLowerCase().includes(q)));
   }, [rows, quick, nameById]);
 
+  const live = list.filter((r) => r.construction_status !== "cancelled");  // what the totals count
+
   const setStatus = async (p: Project, v: string) => {
     try {
       const u = await api<Project>(`/api/projects/${p.well_id}`, { method: "PATCH", body: { construction_status: v, expected_version: p.version } });
@@ -47,13 +49,13 @@ export default function WellCards({ rows, quick, colorById, contractors, showSal
   return (
     <>
       <div className="cards-sum muted">
-        <b>{num(list.length)}</b> {t("wells")}{showSale && <> · {money(sum(list, (r) => r.sale_amount))}</>}
+        <b>{num(live.length)}</b> {t("wells")}{showSale && <> · {money(sum(live, (r) => r.sale_amount))}</>}
       </div>
       <div className="well-cards">
         {list.slice(0, limit).map((p) => {
           const color = p.contractor_id ? colorById[p.contractor_id] : "";
           return (
-            <article key={p.id} className="well-card" style={color ? { background: color } : undefined}
+            <article key={p.id} className={`well-card${p.construction_status === "cancelled" ? " is-cancelled" : ""}`} style={color ? { background: color } : undefined}
               onClick={() => go(`/projects/${p.well_id}`)}>
               <header>
                 <span className="well-no">{p.well_id}</span><span onClick={(e) => e.stopPropagation()}><NumberEditButton kind="project" current={p.well_id} onDone={() => dataChanged()} /></span><OpenIcon no={p.well_id} /><ShopifyNo order={p.shopify_order} />

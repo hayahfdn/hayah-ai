@@ -202,7 +202,8 @@ def list_projects(db: Session, *, q: str | None = None, country: str | None = No
     if contractor_id:
         stmt = stmt.where(Project.contractor_id == contractor_id)
     if contractor_scope is not None:
-        stmt = stmt.where(Project.contractor_id == contractor_scope)
+        stmt = stmt.where(Project.contractor_id == contractor_scope,  # a contractor never sees a cancelled well
+                          Project.construction_status != ConstructionStatus.cancelled)
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
     col = getattr(Project, sort.lstrip("-"), Project.well_id)
     # by number, highest first, by default (Hayah, 24 Dec 2026): uploading a workbook or editing never moves a project

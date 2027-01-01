@@ -35,7 +35,7 @@ BUILTIN_BG = [{"id": "haram", "name": "الحرم المكي · Haram", "src": "
 _DATA_URL = re.compile(r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
 MAX_IMAGE_BYTES = 4_000_000
 FIELDS = ("order_date", "quantity", "donor_name", "dua", "customer_name", "customer_phone", "customer_phone_country",
-          "sale_price", "notes")
+          "sale_price", "notes", "cancelled")
 
 
 def month_text(d: date | None) -> str:
@@ -53,7 +53,7 @@ def out(s: Suqya) -> dict:
         "design": s.design, "plaque_saved_at": s.plaque_saved_at, "plaque_saved_by": s.plaque_saved_by,
         "sent_at": s.sent_at, "sent_by": s.sent_by, "created_by": s.created_by, "created_at": s.created_at,
         "month_text": month_text(s.order_date), "shopify_order": s.shopify_order, "sales_source": s.sales_source,
-        "dedication": s.dedication,
+        "dedication": s.dedication, "cancelled": bool(s.cancelled),
         "received_date": s.received_date.isoformat() if s.received_date else None,
         "delivery_date": s.delivery_date.isoformat() if s.delivery_date else None,
     }
@@ -81,6 +81,7 @@ class SuqyaIn(BaseModel):
     customer_phone_country: str | None = Field(default=None, max_length=60)
     sale_price: Decimal | None = Field(default=None, ge=0, lt=10_000_000)
     notes: str | None = Field(default=None, max_length=4000)
+    cancelled: bool | None = None
 
 
 def _apply(s: Suqya, body: SuqyaIn, fields: set[str]) -> None:
@@ -89,7 +90,7 @@ def _apply(s: Suqya, body: SuqyaIn, fields: set[str]) -> None:
             v = getattr(body, k)
             if isinstance(v, str):
                 v = v.strip() or None
-            if k == "quantity" and v is None:
+            if k in ("quantity", "cancelled") and v is None:
                 continue
             setattr(s, k, v)
     if fields & {"customer_phone", "customer_phone_country"}:

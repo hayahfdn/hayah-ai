@@ -179,7 +179,7 @@ const ar: Record<string, string> = {
   role_super_admin: "مدير عام", role_operations_manager: "مدير العمليات", role_contractor: "مقاول",
   role_maintenance: "فريق الصيانة", role_viewer: "مشاهد", role_staff: "موظف",
   st_new_order: "طلب جديد", st_scheduled: "مجدول", st_in_progress: "قيد التنفيذ", st_completed: "مكتمل",
-  st_on_hold: "متوقف", st_cancelled: "ملغى", st_not_ready: "غير جاهز", st_pending: "بانتظار", st_delivered: "تم التسليم",
+  st_on_hold: "متوقف", st_cancelled: "ملغي", st_not_ready: "غير جاهز", st_pending: "بانتظار", st_delivered: "تم التسليم",
   st_none: "لا يوجد", st_raw_received: "تم استلام الخام", st_processing: "قيد المعالجة", st_in_review: "قيد المراجعة",
   st_open: "مفتوحة", st_resolved: "تم الحل", st_unpaid: "غير مدفوع", st_partial: "جزئي", st_paid: "مدفوع", st_refunded: "مسترد",
   st_approved: "موافق عليه", st_rejected: "مرفوض", st_queued: "في الطابور", st_running: "قيد التشغيل", st_succeeded: "نجح",

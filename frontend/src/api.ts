@@ -111,7 +111,7 @@ export interface Sacrifice {
   delivery_date: string | null; delivery_status?: string; delivery_estimated?: boolean; contractor_id: number | null; animal_type: string | null; cost: string | null; sale_price: string | null;
   currency: string; payment_method: string | null; extras: string | null; sales_source: string | null; source_group?: string | null; shopify_order: string | null;
   parent_project_id?: number | null; parent_well_id?: number | null;
-  intention: string | null; dedication?: string | null; notes: string | null; is_sample: boolean; version: number; updated_at: string;
+  intention: string | null; dedication?: string | null; notes: string | null; is_sample: boolean; version: number; updated_at: string; cancelled?: boolean;
 }
 export interface Account { id: number; code: string; name: string; kind: "bank" | "partner"; currency: string; notes: string | null; is_active: boolean; }
 export interface Tx {
